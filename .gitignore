@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# Secrets and local configuration
+.env
+config/credentials.json
+token.json
+
+# Local runtime data
+data/
+*.log
+
+# Editor and operating-system files
+.DS_Store
+.vscode/

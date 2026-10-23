@@ -1,0 +1,1 @@
+# Application entry point; starts and coordinates components

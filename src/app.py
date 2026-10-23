@@ -1,0 +1,1 @@
+# Main application loop and component coordination

@@ -47,3 +47,50 @@ Things I've ordered off amazon this week to use in our project:
 - SPI TFT LCD Display modules
 - 3W 8Ω mini speakers
 - 16mm colored push buttons
+
+## Week 8
+
+### Minimum Viable Features:
+
+1. Clock
+  - Keep Track of Time
+  - Handle date/time calculations
+2. Interface
+  - Buttons for Snooze, Dismiss, and Alarm Toggle
+  - Speakers for Alarm Sound
+  - Display Current Time and Next Alarm
+3. Calendar Synchronization
+  - Connect to calendar over wifi
+  - Download upcoming events
+  - Filter through events for wake up event
+  - Calculate alarm time
+
+Steps 1 and 2 are essential to have a working alarm clock. Step 3 is what makes this project an interesting one. Steps 1 and 2, if given an additional button(s) for setting the time & alarm, are enough for "a" finished product in itself.
+
+### Additonal Desired feature(s):
+
+The mimimum requirement to have the alarm clock "work" is for a single event to trigger the alarm.
+
+Say we name an event in our calendar called "Alarm". Anytime we had that event in our calendar, our dev board would schedule an alarm at the event time.
+
+We can level this up by using multiple types of events to schedule our alarm. Use a list of keywords, each keyword having different properties. "Gym" schedules an alarm 30 minutes before the event, giving you ample time to get to the gym, and gives you a hype song as your alarm. Maybe "Work" disables snooze button, and the alarm gradually gets louder as it beeps.
+
+This level of customizability wouldn't be possible from just hitting buttons on the clock, we'll need a way to communicate with the board whilst it's encased in it's enclosure.
+
+### File Structure
+
+Implemented file structure to organize workflow.
+
+| Added | Purpose |
+| --- | --- |
+| src/ | All application source code |
+| config/ | User preferences and event rules |
+| tests/ | Automated tests for software modules |
+| scripts/ | Board setup, launch, and maintenance scripts |
+| docs/ | Wiring diagrams, architecture, and setup instructions |
+| hardware/ | Pin assignments, component specs, and enclosure files |
+| data/ | Local runtime state or cached calendar events |
+| requirements.txt | Python package dependencies |
+| .gitignore | Files Git should not track |
+
+I've also added files into folders to give an idea of how this will look.

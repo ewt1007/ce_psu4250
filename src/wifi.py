@@ -1,0 +1,1 @@
+# Optional connectivity status and recovery helpers
