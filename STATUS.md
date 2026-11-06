@@ -94,3 +94,10 @@ Implemented file structure to organize workflow.
 | .gitignore | Files Git should not track |
 
 I've also added files into folders to give an idea of how this will look.
+
+## Weeks 9 & 10
+
+Week 9's primary task was to get the display screen set up and working. This task has proven to be monumental. After spending many, many hours in week 9 trying and failing to get the SPI TFT Display to work, I resorted to created a new Debian Image in week 10 to modify the device tree and add Arduino as a second CPU, as potential fixes.
+
+This attempt, however, was also fruitless. Looking forward into week 11 and beyond, I think it's time to use a different screen which will be much easier to work with. Once we get our project in a working state, if we have time, we can consider circling back to our 3.5" TFT Display.
+
