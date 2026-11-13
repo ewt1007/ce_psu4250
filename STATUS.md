@@ -101,3 +101,48 @@ Week 9's primary task was to get the display screen set up and working. This tas
 
 This attempt, however, was also fruitless. Looking forward into week 11 and beyond, I think it's time to use a different screen which will be much easier to work with. Once we get our project in a working state, if we have time, we can consider circling back to our 3.5" TFT Display.
 
+## Week 11
+
+### Display
+
+The ST7796 display is working. I built a custom device tree for the Oz64 that
+uses SPI mode 0 at 4 MHz instead of the stock mode 3 at 48 MHz, which had
+produced noise. After enabling the framebuffer driver at boot, `/dev/fb0`
+reports a 320×480 panel with a 16-bit RGB565 format, and color-band tests
+survive a reboot.
+
+Wiring and setup details are recorded in `hardware/pinout.md`,
+`hardware/wiring.md`, and `hardware/components.md`.
+
+### Clock
+
+The clock now runs entirely on the board:
+
+- Renders directly into the framebuffer with a small drawing layer; no Pillow
+  or other third-party packages are required.
+- Draws a 480×320 landscape canvas and rotates it in software to the native
+  320×480 panel; the current mounting uses 270° so the image is flipped 180°
+  from the original orientation.
+- Shows `HH:MM` in large seven-segment digits with the seconds as a small
+  superscript beside the minutes at roughly one quarter of the main digit
+  height, blacking out the inactive segments.
+- Shows the date in uppercase words without a timezone or ordinal suffix
+  (`FRIDAY, NOVEMBER 13, 2026`).
+- Splits the lower area into a `Today's Events` panel with clearly labelled
+  example rows and a `Next Alarm` panel. Event rows read
+  `Event: HH:MM - HH:MM` with all times aligned in one column. The progress bar
+  and greeting were removed.
+- Updates only the regions that changed, so a normal one-second refresh takes
+  about 15 ms rather than a full-screen redraw.
+- Sets the board timezone to `America/New_York` and uses the NTP-synchronized
+  system clock.
+
+The clock is installed as `oz64-clock.service`. It is enabled at boot and
+restarts automatically, so it keeps counting without an SSH session.
+
+### Tests
+
+Added unit tests for time formatting, timezone and rotation settings, canvas
+dirty regions, seven-segment drawing, rotated framebuffer output, and the app
+layout. All tests pass locally and on the Oz64.
+

@@ -1,0 +1,45 @@
+# Pin Assignments
+
+The display is a 320×480 XIITIA ST7796 SPI module wired to the Oz64's SPI3
+header. Pin numbers below are **physical header positions** on the Oz64, not
+Raspberry Pi GPIO numbers. On the pictured board, pin 1 is next to the power
+and reset buttons, on the side of the header closest to the center of the
+board. Follow the board's pin markings and the
+[PINE64 Oz64 schematic](https://pine64.sfo3.cdn.digitaloceanspaces.com/doc/oz64/PINE64_Oz64_Schematic-20240517.pdf)
+if the orientation is unclear.
+
+| Display pin | Oz64 physical pin | Header label | Function |
+| --- | ---: | --- | --- |
+| GND | 20 | GND | Ground |
+| VCC | 1 | +3V3 | Display power |
+| SCL | 23 | SCK | SPI3 clock |
+| SDA | 19 | MOSI | SPI3 data to display |
+| CS | 24 | CE0 | SPI3 chip select |
+| DC | 22 | GPIO25 | Data/command, SoC XGPIOA18 |
+| RST | 26 | CE1 | Reset, SoC XGPIOA28 used as GPIO |
+| BL | 1 | +3V3 | Always-on backlight |
+
+## Notes
+
+- VCC and BL share the 3.3 V supply. Use a split connection or a breadboard.
+- The display's SDA and SCL pins are **SPI data and clock**, not I²C.
+- The eight-pin display interface does not use the Oz64's MISO pin.
+- Physical pin 26 is labeled CE1 on the header but is used as the reset GPIO in
+  this configuration. Do not use pin 18 for RST with this device tree.
+- Turn the Oz64 off before connecting or changing wires.
+
+## Framebuffer
+
+Once the custom device tree is installed and the board has rebooted, Linux
+exposes the panel as:
+
+```text
+/dev/fb0              320×480, 16 bpp RGB565
+/sys/class/graphics/fb0/virtual_size   320,480
+/sys/class/graphics/fb0/stride         640
+/sys/class/graphics/fb0/rotate         0
+```
+
+The kernel rotation control is left at `0`; the clock rotates the image in
+software. `config/settings.json` currently uses `270` for the mounted
+orientation; changing it to `90` rotates the picture 180°.
