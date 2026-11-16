@@ -13,6 +13,7 @@ import math
 import mmap
 import os
 import struct
+from array import array
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Sequence
@@ -27,6 +28,20 @@ class DisplayError(RuntimeError):
 def rgb565(red: int, green: int, blue: int) -> int:
     """Pack 8-bit RGB components into a little-endian RGB565 value."""
     return ((red & 0xF8) << 8) | ((green & 0xFC) << 3) | (blue >> 3)
+
+
+def swap_red_blue(color: int) -> int:
+    """Swap the red and blue channels of a logical RGB565 pixel."""
+    return ((color & 0x1F) << 11) | (color & 0x07E0) | (color >> 11)
+
+
+def _swap_red_blue_bytes(data: bytes) -> bytes:
+    """Apply :func:`swap_red_blue` to packed little-endian pixels."""
+    values = array("H")
+    values.frombytes(data)
+    for index, value in enumerate(values):
+        values[index] = swap_red_blue(value)
+    return values.tobytes()
 
 
 Rect = tuple[int, int, int, int]
@@ -162,7 +177,7 @@ class Canvas:
         scale: int,
         color: int,
     ) -> None:
-        """Draw text with the built-in 3x5 font."""
+        """Draw text with the built-in 5x7 font."""
         if scale <= 0:
             raise ValueError("Text scale must be positive")
         cursor = x
@@ -376,15 +391,18 @@ class FramebufferDevice:
         return (native_x, native_y)
 
     def _blit_rect(self, canvas: Canvas, rect: Rect) -> None:
+        # The panel interprets RGB565 with red and blue reversed, so swap
+        # those channels while copying.  Canvas values and PPM previews stay
+        # in normal RGB order.
         x, y, width, height = rect
         if self.rotation == 0:
             row_length = width * 2
             for row in range(y, y + height):
                 source = row * canvas.stride + x * 2
                 destination = row * self.geometry.stride + x * 2
-                self._mapping[destination : destination + row_length] = canvas.pixels[
-                    source : source + row_length
-                ]
+                self._mapping[destination : destination + row_length] = (
+                    _swap_red_blue_bytes(canvas.pixels[source : source + row_length])
+                )
             return
 
         native_x, native_y, native_width, native_height = self._native_rect(rect)
@@ -423,7 +441,9 @@ class FramebufferDevice:
                 end = column + (canvas_height - native_x) * canvas_width
                 row = pixels[start:end:canvas_width][::-1].tobytes()
             destination = native_row * self.geometry.stride + native_x * 2
-            self._mapping[destination : destination + len(row)] = row
+            self._mapping[destination : destination + len(row)] = (
+                _swap_red_blue_bytes(row)
+            )
 
     def present(self, canvas: Canvas) -> None:
         """Copy changed canvas regions to the display, applying rotation."""

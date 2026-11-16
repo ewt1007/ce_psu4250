@@ -9,7 +9,10 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional, Sequence
 
+from .alarm import AlarmController, NullAlarmSound
 from .app import ClockApp
+from .audio import ToneAlarm
+from .buttons import Button, ButtonError, open_button_reader
 from .clock import Clock, FixedClock, resolve_timezone
 from .display import Canvas, DisplayError, FramebufferDevice
 from .settings import DEFAULT_CONFIG_PATH, SettingsError, load_settings
@@ -69,9 +72,30 @@ def build_parser() -> argparse.ArgumentParser:
         help="write one frame to a PPM preview and exit",
     )
     parser.add_argument(
+        "--screen",
+        choices=("normal", "alarm", "summary", "schedule"),
+        default="normal",
+        help="screen to use for --snapshot (default: normal)",
+    )
+    parser.add_argument(
         "--no-fb",
         action="store_true",
         help="draw without opening the framebuffer (use with --snapshot)",
+    )
+    parser.add_argument(
+        "--no-buttons",
+        action="store_true",
+        help="run without opening the GPIO buttons",
+    )
+    parser.add_argument(
+        "--no-sound",
+        action="store_true",
+        help="run the alarm without trying to play a sound",
+    )
+    parser.add_argument(
+        "--test-alarm",
+        action="store_true",
+        help="ring the next event alarm immediately (or a test alarm)",
     )
     parser.add_argument(
         "--debug",
@@ -107,21 +131,69 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             fixed = fixed.replace(tzinfo=timezone) if timezone else fixed.astimezone()
         clock = FixedClock(fixed)
 
+    preview = args.snapshot is not None
+    use_sound = settings.sound and not args.no_sound and not preview
+    sound = ToneAlarm() if use_sound else NullAlarmSound()
+    controller = AlarmController(
+        settings,
+        sound=sound,
+        now=clock.now(),
+    )
+
+    buttons = None
+    if not args.no_buttons and not preview:
+        offsets = {
+            Button.SNOOZE: settings.buttons.snooze,
+            Button.TOGGLE: settings.buttons.toggle,
+            Button.SCHEDULE: settings.buttons.schedule,
+        }
+        try:
+            buttons = open_button_reader(
+                settings.buttons.chip,
+                offsets,
+                settings.buttons.debounce_ms,
+                settings.buttons.poll_ms,
+            )
+        except ButtonError as error:
+            logging.warning("Buttons are unavailable: %s", error)
+            logging.warning(
+                "Use the install_service.sh udev rule or run as root to test them."
+            )
+
     framebuffer: Optional[FramebufferDevice] = None
     if not args.no_fb:
         try:
             framebuffer = FramebufferDevice(args.fb, rotation=settings.rotation)
         except DisplayError as error:
             logging.error("%s", error)
+            controller.close()
+            if buttons is not None:
+                buttons.close()
             return 1
 
+    app: Optional[ClockApp] = None
     try:
-        app = ClockApp(framebuffer, settings, clock)
+        app = ClockApp(
+            framebuffer,
+            settings,
+            clock,
+            alarm_controller=controller,
+            buttons=buttons,
+        )
+
         if args.snapshot:
-            app.render()
+            moment = clock.now()
+            if args.screen == "alarm":
+                app.preview_ringing(moment)
+            elif args.screen == "summary":
+                app.preview_summary(moment)
+            elif args.screen == "schedule":
+                app.preview_schedule(moment)
+            else:
+                app.render(moment)
             app.present()
             _write_ppm(app.canvas, args.snapshot)
-            logging.info("Wrote preview to %s", args.snapshot)
+            logging.info("Wrote %s preview to %s", args.screen, args.snapshot)
             return 0
 
         frames = 1 if args.once else args.frames
@@ -129,11 +201,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             logging.error("--frames must be at least 1")
             return 2
 
+        if args.test_alarm:
+            controller.force_ring(clock.now())
+
         logging.info(
-            "Clock running: timezone=%s, rotation=%s, alarm=%s",
+            "Clock running: timezone=%s, rotation=%s, event_alarms=%s, buttons=%s, sound=%s",
             settings.timezone or "local",
             settings.rotation,
-            settings.alarm.at.strftime("%H:%M") if settings.alarm else "none",
+            len(settings.event_alarms),
+            "on" if buttons is not None else "off",
+            "on" if use_sound else "off",
         )
         app.run(max_frames=frames)
         return 0
@@ -143,6 +220,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     except KeyboardInterrupt:
         return 0
     finally:
+        if app is not None:
+            app.close()
+        else:
+            if buttons is not None:
+                buttons.close()
+            controller.close()
         if framebuffer is not None:
             framebuffer.close()
 

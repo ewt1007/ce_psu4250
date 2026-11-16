@@ -146,3 +146,112 @@ Added unit tests for time formatting, timezone and rotation settings, canvas
 dirty regions, seven-segment drawing, rotated framebuffer output, and the app
 layout. All tests pass locally and on the Oz64.
 
+### Alarm controls
+
+Added the alarm state machine and three physical controls:
+
+- Red snooze button on header pin 11 (`XGPIOB[11]`, `gpiochip1` line 11).
+  Snoozes for 9 minutes by default, then rings again.
+- Green toggle button on pin 13 (`XGPIOB[12]`, line 12). Turns the repeating
+  alarm on or off, and dismisses it while ringing.
+- Yellow cancel button on pin 15 (`XGPIOB[22]`, line 22) was the original
+  third control. Week 13 replaces it with the blue manual-schedule button.
+- Buttons are active-low with external 10 kΩ pull-ups to +3V3 and 60 ms
+  software debounce. The service installer creates a `gpio` group and a udev
+  rule because `/dev/gpiochip*` is root-only by default.
+
+### Alarm screens and sound
+
+- A ringing alarm replaces the whole clock with a flashing deep-red screen,
+  large white time, alarm label, and button prompts. This is deliberately very
+  different from the normal black clock face.
+- Snoozing shows a confirmation message and puts `SNOOZED UNTIL HH:MM` in the
+  Next Alarm panel.
+- Dismissing shows a full-screen greeting, the date, and today's event list for
+  10 seconds, then returns to the clock. The event list is still labelled
+  example data until Google Calendar sync is implemented.
+- The alarm tone is generated as a WAV at runtime and looped through `aplay`;
+  the alarm still rings visually if `alsa-utils` or the sound card is missing.
+- `--test-alarm` rings immediately for bench testing, and `--screen alarm` /
+  `--screen summary` render previews without touching the panel.
+
+### Tests
+
+Added tests for GPIO decoding and debounce, alarm triggering, snooze, dismiss,
+toggle, WAV generation, and every app screen transition. 93 tests passed
+locally and on the Oz64.
+
+## Week 12
+
+### Manual schedule mode
+
+- The blue button now opens a full-screen list of every event that overlaps the
+  next 24 hours. The next event is highlighted.
+- While the list is open, red moves the highlight to the next event, green
+  toggles an alarm on or off for the highlighted event, and blue exits the mode.
+  The mode also exits after 15 seconds without a button press.
+- The main clock screen shows only the date, the time, and an
+  `Alarms Scheduled` panel. The panel lists the daily alarm and any event
+  alarms that are switched on.
+- Manual schedule rows use larger text. Alarm state is shown by drawing the
+  event in green instead of by a separate `Alarm On`/`Alarm Off` column.
+- Added an `Event` model with per-event alarm state and a next-24-hour window
+  helper. The example calendar now generates today's and tomorrow's events so
+  the window is populated at any time of day.
+- Removed the old one-shot `skip_date`/cancel-next-alarm path; per-event alarm
+  switches in manual schedule mode replace it.
+- Settings accept `buttons.schedule` for the blue button and still read the old
+  `buttons.cancel` key so existing board configurations keep working.
+- Added tests for event filtering, schedule mode entry and exit, event cycling,
+  per-event alarm toggles, the inactivity timeout, and alarm priority.
+
+Here's some images and a video of the Manual Schedule Mode in action.
+
+![Image of Manual Schedule Mode](images/manual_schedule1.jpg)
+![Image of Manual Schedule Mode](images/manual_schedule2.jpg)
+
+[![Clock Demo Video](images/11_16_2026.jpg)](images/11_16_2026.mp4)
+
+
+### Event wake-up alarms
+
+- Added `event_alarms` settings as a list of
+  `{"name", "minutes_before", "auto_alarm"}` rules. Event type names are
+  case-insensitive, buffers are 0–720 minutes, and `auto_alarm` defaults to
+  true.
+- The rule list is the user's set of valid event types. `CLASS` uses a
+  45-minute buffer, `LUNCH` 10 minutes, `STUDY` 15 minutes, `PRACTICE`
+  30 minutes, and `DINNER` 10 minutes in the example configuration.
+- Only the first matching event of each calendar day is scheduled
+  automatically. Later matching events do not create a second automatic alarm.
+- Event alarms are calculated as the event start minus its wake-up buffer and
+  are now the only alarm source. The earliest active alarm wins.
+- Removed the repeating daily alarm from the settings, controller, screens, and
+  tests. The green button on the main screen is now a master alarm-mode switch.
+- Turning alarm mode off cancels any ringing or snoozed alarm, hides the
+  bottom panel, and centers the date and time on the screen. Turning it back
+  on restores the same event alarms without changing their selected state.
+- The blue button still opens the manual alarm-selection screen. Red moves the
+  highlight, green toggles the selected event, and blue exits; the mode also
+  times out after 15 seconds.
+- Red snooze does nothing unless an alarm is actually ringing. Green dismisses
+  a ringing alarm.
+- Event alarms ring with the existing flashing screen, speaker, snooze, and
+  dismiss controls. The ringing screen shows the event name and start time.
+- The main screen shows only the next alarm in much larger text: the alarm
+  time and event name on one line, with the event time below, such as
+  `09:25 CLASS` over `SAT 10:10-11:00`. The panel sits lower with the text near
+  its bottom edge, and the date and time have more vertical separation.
+- Replaced the compact 3x5 text font with a detailed 5x7 bitmap font and
+  adjusted text scales so larger displays keep clean letter shapes.
+- The manual selection highlight is a subtle dark gray and ends with the
+  event text, and the footer hints are drawn in red, green, and blue.
+- The ST7796 panel uses BGR channel order, so framebuffer writes now swap red
+  and blue while the canvas and PPM previews remain in normal RGB order.
+- Per-event overrides stay in memory and are preserved when alarm mode is
+  turned off and back on.
+- Added `ScheduledAlarm`, an event filter, and scheduling helpers, plus tests
+  for rule matching, first-of-day selection, buffers, alarm-mode switching,
+  manual selection, main-screen layout, and event ringing. 141 tests pass
+  locally.
+

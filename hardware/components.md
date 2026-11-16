@@ -15,15 +15,21 @@ tree selects the ST7796 compatible string, SPI mode 0, and a 4 MHz clock; see
 `hardware/wiring.md`. The panel appears as `/dev/fb0` at 320×480 with a stride
 of 640 bytes.
 
-## Purchased for the alarm stage
+## Alarm-stage hardware
 
 | Component | Purpose |
 | --- | --- |
-| PAM8403 amplifier modules | Drive the speaker from the board's audio output |
-| 3 W 8 Ω mini speakers | Alarm sound |
-| 16 mm colored push buttons | Snooze, dismiss, and alarm toggle |
+| PAM8403 amplifier module | Drives the speaker from the board's audio output |
+| 3 W 8 Ω mini speaker | Alarm sound |
+| Three 16 mm coloured momentary buttons | Red snooze, green alarm-mode switch/dismiss, blue manual selection |
+| Three 10 kΩ resistors | External pull-ups from the button GPIO lines to +3V3 |
+| Three 100 nF capacitors (optional) | Button noise suppression |
 | USB-to-TTL serial cable | Console access for setup and recovery |
 | Wi-Fi antenna | Wireless connectivity option |
+
+The buttons connect to header pins 11, 13, and 15 (XGPIOB[11], [12], and [22])
+and are read through `/dev/gpiochip1`. See `hardware/wiring.md` for the exact
+pinout, pull-up wiring, and test procedure.
 
 ## Software
 
@@ -31,3 +37,7 @@ The clock requires Python 3.9 or newer and uses only the Python standard
 library; there are no third-party runtime packages. `requirements.txt` is
 intentionally empty. The display, clock, settings, and layout code live in
 `src/`, and the tests in `tests/` run without the panel.
+
+Alarm audio uses `aplay` from the `alsa-utils` package, which is a system
+package rather than a Python dependency. If it is not installed, the alarm
+still rings visually.

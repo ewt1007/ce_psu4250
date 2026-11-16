@@ -19,6 +19,19 @@ if the orientation is unclear.
 | RST | 26 | CE1 | Reset, SoC XGPIOA28 used as GPIO |
 | BL | 1 | +3V3 | Always-on backlight |
 
+## Buttons
+
+| Button | Oz64 physical pin | Header label | SoC port | GPIO line |
+| --- | ---: | --- | --- | ---: |
+| Snooze | 11 | GPIO_17 | XGPIOB[11] | `gpiochip1` line 11 |
+| Alarm mode / dismiss | 13 | GPIO_27 | XGPIOB[12] | `gpiochip1` line 12 |
+| Manual alarm selection | 15 | GPIO_22 | XGPIOB[22] | `gpiochip1` line 22 |
+
+The buttons are active-low: GPIO line to one switch terminal, ground to the
+other, and an external 10 kΩ pull-up from each line to +3V3 (pin 17). Use pin 9
+or 14 for ground. See `hardware/wiring.md` for the diagram and the optional
+100 nF noise capacitors.
+
 ## Notes
 
 - VCC and BL share the 3.3 V supply. Use a split connection or a breadboard.

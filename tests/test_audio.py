@@ -1,0 +1,53 @@
+import tempfile
+import unittest
+import wave
+from pathlib import Path
+from unittest import mock
+
+from src.audio import ALSA_DEVICE, SAMPLE_RATE, ToneAlarm, write_alarm_wav
+
+
+class AlarmWavTests(unittest.TestCase):
+    def test_generated_wav_is_valid_mono_pcm(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "alarm.wav"
+            write_alarm_wav(path)
+            with wave.open(str(path), "rb") as wav:
+                self.assertEqual(wav.getnchannels(), 1)
+                self.assertEqual(wav.getsampwidth(), 2)
+                self.assertEqual(wav.getframerate(), SAMPLE_RATE)
+                self.assertGreater(wav.getnframes(), SAMPLE_RATE)
+                self.assertEqual(wav.getnframes(), len(wav.readframes(wav.getnframes())) // 2)
+            self.assertGreater(path.stat().st_size, 44)
+
+    def test_default_player_targets_the_oz64_dac(self):
+        alarm = ToneAlarm()
+        with mock.patch("src.audio.shutil.which", return_value="/usr/bin/aplay"):
+            command = alarm._resolved_command()
+        self.assertEqual(command[:3], ["aplay", "-q", "-D"])
+        self.assertIn("cv182xadac", command[3])
+        self.assertEqual(ALSA_DEVICE, command[3])
+
+    def test_missing_aplay_is_silent_but_not_fatal(self):
+        with tempfile.TemporaryDirectory() as directory:
+            alarm = ToneAlarm(
+                wav_path=Path(directory) / "alarm.wav",
+            )
+            with mock.patch("src.audio.shutil.which", return_value=None):
+                alarm.start()
+                alarm.stop()
+            self.assertFalse((Path(directory) / "alarm.wav").exists())
+            alarm.close()
+
+    def test_close_removes_the_wav_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "alarm.wav"
+            alarm = ToneAlarm(wav_path=path)
+            alarm._prepare()
+            self.assertTrue(path.exists())
+            alarm.close()
+            self.assertFalse(path.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

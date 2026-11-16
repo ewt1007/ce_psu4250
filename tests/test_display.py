@@ -10,8 +10,9 @@ from src.display import (
     FramebufferGeometry,
     draw_seven_segment,
     rgb565,
+    swap_red_blue,
 )
-from src.font import text_width
+from src.font import GLYPH_HEIGHT, GLYPH_WIDTH, glyph, text_width
 
 BLACK = rgb565(0, 0, 0)
 WHITE = rgb565(255, 255, 255)
@@ -59,8 +60,8 @@ class CanvasTests(unittest.TestCase):
         self.assertEqual(canvas.dirty_regions(), [(1, 1, 2, 2)])
 
     def test_text_width_and_rendering(self):
-        self.assertEqual(text_width("ABC", 1), 11)
-        self.assertEqual(text_width("ABC", 2), 22)
+        self.assertEqual(text_width("ABC", 1), 17)
+        self.assertEqual(text_width("ABC", 2), 34)
         self.assertEqual(text_width("", 3), 0)
 
         canvas = Canvas(40, 20, BLACK)
@@ -68,11 +69,23 @@ class CanvasTests(unittest.TestCase):
         self.assertEqual(canvas.get_pixel(4, 2), WHITE)
         self.assertEqual(canvas.get_pixel(2, 2), BLACK)
 
+    def test_detailed_font_has_five_by_seven_glyphs(self):
+        self.assertEqual(GLYPH_WIDTH, 5)
+        self.assertEqual(GLYPH_HEIGHT, 7)
+        for character in ("A", "M", "Z", "0", "9", ":"):
+            rows = glyph(character)
+            self.assertEqual(len(rows), 7)
+            self.assertTrue(all(len(row) == 5 for row in rows))
+
     def test_centered_text_stays_inside_canvas(self):
         canvas = Canvas(100, 20, BLACK)
         canvas.draw_text_centered(2, "TEST", 2, WHITE)
         pixels = struct.unpack_from(f"<{canvas.width * canvas.height}H", canvas.pixels)
         self.assertTrue(any(pixel == WHITE for pixel in pixels))
+
+    def test_swap_red_blue_channels(self):
+        self.assertEqual(swap_red_blue(RED), rgb565(0, 0, 255))
+        self.assertEqual(swap_red_blue(rgb565(0, 255, 0)), rgb565(0, 255, 0))
 
     def test_seven_segment_digits(self):
         canvas = Canvas(80, 160, BLACK)
@@ -142,7 +155,10 @@ class FramebufferTests(unittest.TestCase):
 
             data = fb_path.read_bytes()
             offset = 20 * 640 + 10 * 2
-            self.assertEqual(struct.unpack_from("<H", data, offset)[0], RED)
+            self.assertEqual(
+                struct.unpack_from("<H", data, offset)[0],
+                swap_red_blue(RED),
+            )
             self.assertEqual(struct.unpack_from("<H", data, 0)[0], BLACK)
 
     def test_present_rotates_landscape_canvas(self):
@@ -167,7 +183,10 @@ class FramebufferTests(unittest.TestCase):
             data = fb_path.read_bytes()
             # Canvas (10..13, 20..22) maps to native (20..22, 466..469).
             red_offset = 466 * 640 + 20 * 2
-            self.assertEqual(struct.unpack_from("<H", data, red_offset)[0], RED)
+            self.assertEqual(
+                struct.unpack_from("<H", data, red_offset)[0],
+                swap_red_blue(RED),
+            )
             self.assertEqual(struct.unpack_from("<H", data, 0)[0], BLACK)
 
     def test_present_rotates_the_other_way(self):
@@ -191,7 +210,10 @@ class FramebufferTests(unittest.TestCase):
             data = fb_path.read_bytes()
             # Canvas (10..13, 20..22) maps to native (297..299, 10..13).
             red_offset = 10 * 640 + 297 * 2
-            self.assertEqual(struct.unpack_from("<H", data, red_offset)[0], RED)
+            self.assertEqual(
+                struct.unpack_from("<H", data, red_offset)[0],
+                swap_red_blue(RED),
+            )
             self.assertEqual(struct.unpack_from("<H", data, 0)[0], BLACK)
 
 

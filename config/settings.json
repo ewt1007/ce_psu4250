@@ -1,5 +1,42 @@
 {
   "timezone": "America/New_York",
   "rotation": 270,
-  "alarm": null
+  "event_alarms": [
+    {
+      "name": "CLASS",
+      "minutes_before": 45,
+      "auto_alarm": true
+    },
+    {
+      "name": "LUNCH",
+      "minutes_before": 10,
+      "auto_alarm": false
+    },
+    {
+      "name": "STUDY",
+      "minutes_before": 15,
+      "auto_alarm": false
+    },
+    {
+      "name": "PRACTICE",
+      "minutes_before": 30,
+      "auto_alarm": true
+    },
+    {
+      "name": "DINNER",
+      "minutes_before": 10,
+      "auto_alarm": false
+    }
+  ],
+  "buttons": {
+    "chip": "/dev/gpiochip1",
+    "snooze": 11,
+    "toggle": 12,
+    "schedule": 22,
+    "debounce_ms": 60,
+    "poll_ms": 20
+  },
+  "snooze_minutes": 9,
+  "summary_seconds": 10,
+  "sound": true
 }

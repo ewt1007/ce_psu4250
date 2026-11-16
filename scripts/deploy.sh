@@ -4,7 +4,7 @@
 # Usage: scripts/deploy.sh [debian@HOST]
 set -euo pipefail
 
-HOST="${1:-debian@172.20.10.13}"
+HOST="${1:-debian@192.168.1.140}"
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REMOTE_DIR="${REMOTE_DIR:-ce_psu4250}"
 
