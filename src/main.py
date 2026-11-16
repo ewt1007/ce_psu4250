@@ -14,7 +14,7 @@ from .app import ClockApp
 from .audio import ToneAlarm
 from .buttons import Button, ButtonError, open_button_reader
 from .clock import Clock, FixedClock, resolve_timezone
-from .display import Canvas, DisplayError, FramebufferDevice
+from .display import Canvas, DisplayError, FramebufferDevice, swap_red_blue
 from .settings import DEFAULT_CONFIG_PATH, SettingsError, load_settings
 
 
@@ -24,7 +24,7 @@ def _write_ppm(canvas: Canvas, path: str | Path) -> None:
     rgb = bytearray(canvas.width * canvas.height * 3)
     index = 0
     for offset in range(0, len(pixels), 2):
-        value = pixels[offset] | (pixels[offset + 1] << 8)
+        value = swap_red_blue(pixels[offset] | (pixels[offset + 1] << 8))
         rgb[index] = ((value >> 11) & 0x1F) * 255 // 31
         rgb[index + 1] = ((value >> 5) & 0x3F) * 255 // 63
         rgb[index + 2] = (value & 0x1F) * 255 // 31
@@ -73,7 +73,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--screen",
-        choices=("normal", "alarm", "summary", "schedule"),
+        choices=("normal", "alarm", "summary", "schedule", "manual"),
         default="normal",
         help="screen to use for --snapshot (default: normal)",
     )
@@ -179,6 +179,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             clock,
             alarm_controller=controller,
             buttons=buttons,
+            settings_path=args.config,
         )
 
         if args.snapshot:
@@ -189,6 +190,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 app.preview_summary(moment)
             elif args.screen == "schedule":
                 app.preview_schedule(moment)
+            elif args.screen == "manual":
+                app.preview_manual_alarm(moment)
             else:
                 app.render(moment)
             app.present()

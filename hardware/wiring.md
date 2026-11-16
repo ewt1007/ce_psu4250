@@ -88,7 +88,7 @@ kernel.
 
 | Button | Oz64 physical pin | Header label | SoC port | GPIO device | Line |
 | --- | ---: | --- | --- | --- | ---: |
-| Snooze | 11 | GPIO_17 | XGPIOB[11] | `/dev/gpiochip1` | 11 |
+| Snooze / Default Alarm | 11 | GPIO_17 | XGPIOB[11] | `/dev/gpiochip1` | 11 |
 | Alarm mode on/off + dismiss | 13 | GPIO_27 | XGPIOB[12] | `/dev/gpiochip1` | 12 |
 | Manual alarm selection | 15 | GPIO_22 | XGPIOB[22] | `/dev/gpiochip1` | 22 |
 
@@ -118,7 +118,7 @@ Button colour convention:
 
 | Colour | Button | Action |
 | --- | --- | --- |
-| Red | Snooze | While ringing, silences the alarm for `snooze_minutes` (default 9); otherwise does nothing |
+| Red | Snooze / Default Alarm | While ringing, silences the alarm for `snooze_minutes` (default 9); otherwise opens the Default Alarm editor |
 | Green | Alarm Mode | Turns alarm mode off or on; off hides the alarm panel and centers the clock; dismisses while ringing |
 | Blue | Schedule | Opens the manual alarm-selection list; press again or wait 15 s to exit |
 
@@ -164,11 +164,16 @@ sudo apt-get install -y alsa-utils
 aplay -l                     # confirm the playback card and device number
 ```
 
-Connect the board's audio output to a PAM8403 amplifier, then connect the 3 W
-8 Ω speaker to the amplifier outputs. Power the PAM8403 from 5 V and connect
-its ground to the board ground. The amplifier gain is fixed; start with the
-speaker disconnected while testing, then connect it and adjust the ALSA
-playback level with `alsamixer`.
+Connect the board's left and right audio outputs to the PAM8403 inputs, then
+connect one 40 mm 3 W 8 Ω speaker to each amplifier output channel. Power the
+PAM8403 from 5 V and connect its ground to the board ground. The amplifier gain
+is fixed; start with the speakers disconnected while testing, then connect
+them and adjust the ALSA playback level with `alsamixer`.
+
+The generated WAV files are stereo, so both speakers play the selected alarm
+sound together. Each Default Alarm or event-type rule can choose a different
+tone profile; see the alarm-sounds section in `README.md`. The complete wiring
+diagram is in `hardware/speaker_wiring.svg`.
 
 The clock still rings visually if `aplay`, the sound card, or the amplifier is
 missing. In that case the alarm screen flashes as usual and the log records a

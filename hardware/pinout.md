@@ -23,7 +23,7 @@ if the orientation is unclear.
 
 | Button | Oz64 physical pin | Header label | SoC port | GPIO line |
 | --- | ---: | --- | --- | ---: |
-| Snooze | 11 | GPIO_17 | XGPIOB[11] | `gpiochip1` line 11 |
+| Snooze / Default Alarm | 11 | GPIO_17 | XGPIOB[11] | `gpiochip1` line 11 |
 | Alarm mode / dismiss | 13 | GPIO_27 | XGPIOB[12] | `gpiochip1` line 12 |
 | Manual alarm selection | 15 | GPIO_22 | XGPIOB[22] | `gpiochip1` line 22 |
 

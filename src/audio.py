@@ -1,7 +1,10 @@
-"""Generate and play the alarm tone with the system audio tools.
+"""Generate and play alarm sounds through the system audio tools.
 
 The Oz64 image exposes the SG2000 DAC as an ALSA playback device.  ``aplay``
-from ``alsa-utils`` is used to play a small generated WAV file on a loop.
+from ``alsa-utils`` is used to loop a small generated WAV file.  The WAV is
+stereo so both channels of the PAM8403 drive the two 40 mm speakers.
+
+Several tone profiles are available and each alarm can select one by name.
 Nothing here is required for the clock to run: if ``aplay`` or the sound card
 is missing, the alarm still flashes the screen and logs a warning.
 """
@@ -24,27 +27,85 @@ LOG = logging.getLogger(__name__)
 
 # The SG2000 DAC on this image accepts 8 kHz, 16 kHz, and 48 kHz playback.
 # 22.05 kHz and 44.1 kHz open successfully but fail at the first write, so use
-# 16 kHz mono for a small, reliable alarm file.
+# 16 kHz for a small, reliable alarm file.
 SAMPLE_RATE = 16000
 # The board's ALSA "default" points at the capture-only ADC.  Name the DAC
 # explicitly so playback works without editing /etc/asound.conf.
 ALSA_DEVICE = "plughw:CARD=cv182xadac,DEV=0"
-ALARM_PATTERN = (
-    (880.0, 0.18),
-    (0.0, 0.08),
-    (880.0, 0.18),
-    (0.0, 0.08),
-    (660.0, 0.22),
-    (0.0, 0.70),
-)
 FADE_SECONDS = 0.01
+DEFAULT_ALARM_SOUND = "beep"
+
+# Each pattern is a sequence of (frequency, seconds); frequency 0 is silence.
+ALARM_SOUND_PATTERNS = {
+    "beep": (
+        (880.0, 0.18),
+        (0.0, 0.08),
+        (880.0, 0.18),
+        (0.0, 0.08),
+        (660.0, 0.22),
+        (0.0, 0.70),
+    ),
+    "chime": (
+        (523.25, 0.24),
+        (0.0, 0.04),
+        (659.25, 0.24),
+        (0.0, 0.04),
+        (783.99, 0.38),
+        (0.0, 0.58),
+    ),
+    "pulse": (
+        (660.0, 0.08),
+        (0.0, 0.06),
+        (660.0, 0.08),
+        (0.0, 0.06),
+        (660.0, 0.08),
+        (0.0, 0.06),
+        (660.0, 0.08),
+        (0.0, 0.06),
+        (660.0, 0.08),
+        (0.0, 0.82),
+    ),
+    "rise": (
+        (392.0, 0.16),
+        (523.25, 0.16),
+        (659.25, 0.16),
+        (783.99, 0.30),
+        (0.0, 0.58),
+    ),
+    "bell": (
+        (1046.5, 0.42),
+        (0.0, 0.10),
+        (1318.5, 0.46),
+        (0.0, 0.66),
+    ),
+    "siren": (
+        (700.0, 0.22),
+        (1000.0, 0.22),
+        (700.0, 0.22),
+        (1000.0, 0.22),
+        (0.0, 0.66),
+    ),
+}
+ALARM_SOUND_NAMES = tuple(ALARM_SOUND_PATTERNS)
 
 
-def write_alarm_wav(path: str | Path) -> Path:
-    """Write a short two-beep alarm pattern and return the path."""
+def alarm_sound_name(sound: Optional[str]) -> str:
+    """Return a valid profile name, falling back to the default."""
+    name = (sound or DEFAULT_ALARM_SOUND).strip().lower()
+    if name not in ALARM_SOUND_PATTERNS:
+        LOG.warning("Unknown alarm sound %r; using %s", sound, DEFAULT_ALARM_SOUND)
+        return DEFAULT_ALARM_SOUND
+    return name
+
+
+def write_alarm_wav(
+    path: str | Path, sound: str = DEFAULT_ALARM_SOUND
+) -> Path:
+    """Write a short stereo alarm pattern and return the path."""
     output = Path(path)
+    pattern = ALARM_SOUND_PATTERNS[alarm_sound_name(sound)]
     frames = bytearray()
-    for frequency, duration in ALARM_PATTERN:
+    for frequency, duration in pattern:
         sample_count = max(1, int(SAMPLE_RATE * duration))
         fade_samples = max(1, int(SAMPLE_RATE * FADE_SECONDS))
         for index in range(sample_count):
@@ -62,10 +123,10 @@ def write_alarm_wav(path: str | Path) -> Path:
                     * envelope
                     * math.sin(2 * math.pi * frequency * index / SAMPLE_RATE)
                 )
-            frames.extend(struct.pack("<h", sample))
+            frames.extend(struct.pack("<hh", sample, sample))
 
     with wave.open(str(output), "wb") as wav:
-        wav.setnchannels(1)
+        wav.setnchannels(2)
         wav.setsampwidth(2)
         wav.setframerate(SAMPLE_RATE)
         wav.writeframes(bytes(frames))
@@ -90,7 +151,8 @@ class ToneAlarm:
         self._process: Optional[subprocess.Popen[bytes]] = None
         self._stop = threading.Event()
         self._lock = threading.Lock()
-        self._prepared = False
+        self._prepared_sound: Optional[str] = None
+        self._sound_name: Optional[str] = None
         self._startup_warning = False
 
     def _resolved_command(self) -> Optional[list[str]]:
@@ -100,15 +162,19 @@ class ToneAlarm:
             return ["aplay", "-q", "-D", ALSA_DEVICE]
         return None
 
-    def _prepare(self) -> None:
-        if not self._prepared:
-            write_alarm_wav(self.wav_path)
-            self._prepared = True
+    def _prepare(self, sound: str = DEFAULT_ALARM_SOUND) -> None:
+        name = alarm_sound_name(sound)
+        if self._prepared_sound != name or not self.wav_path.exists():
+            write_alarm_wav(self.wav_path, name)
+            self._prepared_sound = name
 
-    def start(self) -> None:
+    def start(self, sound: Optional[str] = None) -> None:
+        name = alarm_sound_name(sound)
         with self._lock:
             if self._thread is not None and self._thread.is_alive():
-                return
+                if self._sound_name == name:
+                    return
+                self.stop()
             command = self._resolved_command()
             if command is None:
                 if not self._startup_warning:
@@ -119,13 +185,17 @@ class ToneAlarm:
                     self._startup_warning = True
                 return
             try:
-                self._prepare()
+                self._prepare(name)
             except OSError as error:
                 LOG.warning("Could not create alarm sound: %s", error)
                 return
             self._stop.clear()
+            self._sound_name = name
             self._thread = threading.Thread(
-                target=self._run, args=(command,), name="alarm-sound", daemon=True
+                target=self._run,
+                args=(command,),
+                name="alarm-sound",
+                daemon=True,
             )
             self._thread.start()
 
@@ -175,6 +245,7 @@ class ToneAlarm:
             thread.join(timeout=2)
         self._thread = None
         self._process = None
+        self._sound_name = None
 
     def close(self) -> None:
         self.stop()
@@ -182,3 +253,4 @@ class ToneAlarm:
             self.wav_path.unlink()
         except OSError:
             pass
+        self._prepared_sound = None

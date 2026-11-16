@@ -1,9 +1,9 @@
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone
 
 from src.alarm import AlarmController, AlarmState
 from src.scheduler import ScheduledAlarm
-from src.settings import Settings
+from src.settings import Settings, DefaultAlarmSetting
 
 EST = timezone(timedelta(hours=-5), "EST")
 
@@ -13,9 +13,11 @@ class RecordingSound:
         self.started = 0
         self.stopped = 0
         self.closed = False
+        self.sounds = []
 
-    def start(self):
+    def start(self, sound=None):
         self.started += 1
+        self.sounds.append(sound)
 
     def stop(self):
         self.stopped += 1
@@ -49,6 +51,18 @@ class EventAlarmTriggerTests(unittest.TestCase):
         self.assertEqual(controller.state, AlarmState.RINGING)
         self.assertEqual(controller.active_alarm, alarm)
         self.assertEqual(sound.started, 1)
+
+    def test_event_alarm_uses_its_configured_sound(self):
+        controller, sound = make_controller()
+        alarm = ScheduledAlarm(
+            at=datetime(2026, 11, 14, 8, 0, tzinfo=EST),
+            label="CLASS",
+            sound="chime",
+        )
+        controller.set_event_alarms((alarm,))
+        controller.update(datetime(2026, 11, 14, 8, 0, tzinfo=EST))
+
+        self.assertEqual(sound.sounds, ["chime"])
 
     def test_event_alarm_does_not_ring_retroactively_at_startup(self):
         controller, sound = make_controller(
@@ -171,6 +185,59 @@ class SnoozeAndDismissTests(unittest.TestCase):
         controller.set_event_alarms(())
         controller.update(datetime(2026, 11, 14, 8, 9, 5, tzinfo=EST))
         self.assertEqual(controller.state, AlarmState.RINGING)
+
+
+class DefaultAlarmTests(unittest.TestCase):
+    def make_default_controller(self, moment):
+        settings = Settings(
+            timezone="EST",
+            default_alarm=DefaultAlarmSetting(
+                at=time(8, 0), enabled=True
+            ),
+        )
+        sound = RecordingSound()
+        controller = AlarmController(settings, sound=sound, now=moment)
+        return controller, sound
+
+    def test_default_alarm_rings_when_its_time_is_crossed(self):
+        controller, sound = self.make_default_controller(
+            datetime(2026, 11, 14, 7, 59, 59, tzinfo=EST)
+        )
+        controller.update(datetime(2026, 11, 14, 8, 0, tzinfo=EST))
+
+        self.assertEqual(controller.state, AlarmState.RINGING)
+        self.assertEqual(controller.active_alarm.label, "DEFAULT ALARM")
+        self.assertTrue(controller.active_alarm.is_default)
+        self.assertEqual(sound.started, 1)
+        self.assertEqual(sound.sounds, ["beep"])
+
+    def test_default_alarm_is_the_earliest_candidate(self):
+        controller, _sound = self.make_default_controller(
+            datetime(2026, 11, 14, 7, 0, tzinfo=EST)
+        )
+        event = event_alarm(datetime(2026, 11, 14, 9, 0, tzinfo=EST))
+        controller.set_event_alarms((event,))
+
+        self.assertEqual(
+            controller.next_alarm(datetime(2026, 11, 14, 7, 0, tzinfo=EST)).at,
+            datetime(2026, 11, 14, 8, 0, tzinfo=EST),
+        )
+
+    def test_setting_and_disabling_the_default_alarm(self):
+        controller, _sound = self.make_default_controller(
+            datetime(2026, 11, 14, 7, 0, tzinfo=EST)
+        )
+        controller.set_default_alarm(
+            at=time(6, 30),
+            enabled=False,
+            now=datetime(2026, 11, 14, 7, 0, tzinfo=EST),
+        )
+
+        self.assertEqual(controller.default_alarm.at, time(6, 30))
+        self.assertFalse(controller.default_alarm.enabled)
+        self.assertIsNone(
+            controller.next_alarm(datetime(2026, 11, 14, 7, 0, tzinfo=EST))
+        )
 
 
 class AlarmModeTests(unittest.TestCase):

@@ -1,31 +1,41 @@
 {
   "timezone": "America/New_York",
   "rotation": 270,
+  "default_alarm": {
+    "time": "07:30",
+    "enabled": false,
+    "sound": "beep"
+  },
   "event_alarms": [
     {
       "name": "CLASS",
       "minutes_before": 45,
-      "auto_alarm": true
+      "auto_alarm": true,
+      "sound": "chime"
     },
     {
       "name": "LUNCH",
       "minutes_before": 10,
-      "auto_alarm": false
+      "auto_alarm": false,
+      "sound": "pulse"
     },
     {
       "name": "STUDY",
       "minutes_before": 15,
-      "auto_alarm": false
+      "auto_alarm": false,
+      "sound": "beep"
     },
     {
       "name": "PRACTICE",
       "minutes_before": 30,
-      "auto_alarm": true
+      "auto_alarm": true,
+      "sound": "rise"
     },
     {
       "name": "DINNER",
       "minutes_before": 10,
-      "auto_alarm": false
+      "auto_alarm": false,
+      "sound": "bell"
     }
   ],
   "buttons": {

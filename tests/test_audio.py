@@ -4,21 +4,41 @@ import wave
 from pathlib import Path
 from unittest import mock
 
-from src.audio import ALSA_DEVICE, SAMPLE_RATE, ToneAlarm, write_alarm_wav
+from src.audio import (
+    ALARM_SOUND_NAMES,
+    ALSA_DEVICE,
+    SAMPLE_RATE,
+    ToneAlarm,
+    write_alarm_wav,
+)
 
 
 class AlarmWavTests(unittest.TestCase):
-    def test_generated_wav_is_valid_mono_pcm(self):
+    def test_generated_wav_is_valid_stereo_pcm(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "alarm.wav"
             write_alarm_wav(path)
             with wave.open(str(path), "rb") as wav:
-                self.assertEqual(wav.getnchannels(), 1)
+                self.assertEqual(wav.getnchannels(), 2)
                 self.assertEqual(wav.getsampwidth(), 2)
                 self.assertEqual(wav.getframerate(), SAMPLE_RATE)
                 self.assertGreater(wav.getnframes(), SAMPLE_RATE)
-                self.assertEqual(wav.getnframes(), len(wav.readframes(wav.getnframes())) // 2)
+                self.assertEqual(
+                    wav.getnframes(),
+                    len(wav.readframes(wav.getnframes())) // 4,
+                )
             self.assertGreater(path.stat().st_size, 44)
+
+    def test_each_alarm_sound_has_a_distinct_profile(self):
+        data = {}
+        with tempfile.TemporaryDirectory() as directory:
+            for name in ALARM_SOUND_NAMES:
+                path = Path(directory) / f"{name}.wav"
+                write_alarm_wav(path, name)
+                with wave.open(str(path), "rb") as wav:
+                    data[name] = wav.readframes(wav.getnframes())
+        self.assertEqual(len(data), len(ALARM_SOUND_NAMES))
+        self.assertEqual(len(set(data.values())), len(data))
 
     def test_default_player_targets_the_oz64_dac(self):
         alarm = ToneAlarm()
@@ -43,7 +63,7 @@ class AlarmWavTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "alarm.wav"
             alarm = ToneAlarm(wav_path=path)
-            alarm._prepare()
+            alarm._prepare("chime")
             self.assertTrue(path.exists())
             alarm.close()
             self.assertFalse(path.exists())

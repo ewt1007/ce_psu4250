@@ -4,18 +4,32 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from dataclasses import dataclass, field
+from datetime import time
 from pathlib import Path
 from typing import Any, Optional
 
+from .audio import ALARM_SOUND_NAMES
 from .clock import resolve_timezone
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CONFIG_PATH = REPO_ROOT / "config" / "settings.json"
 
+_TIME_PATTERN = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
+
 
 class SettingsError(ValueError):
     """Raised when configuration is missing or invalid."""
+
+
+@dataclass(frozen=True)
+class DefaultAlarmSetting:
+    """The manually set daily alarm shown at the top of the selection page."""
+
+    at: time = time(7, 30)
+    enabled: bool = False
+    sound: str = "beep"
 
 
 @dataclass(frozen=True)
@@ -31,6 +45,7 @@ class EventAlarmSetting:
     name: str
     minutes_before: int = 15
     auto_alarm: bool = True
+    sound: str = "beep"
 
 
 @dataclass(frozen=True)
@@ -60,11 +75,51 @@ class ButtonSettings:
 class Settings:
     timezone: str = "America/New_York"
     rotation: int = 90
+    default_alarm: DefaultAlarmSetting = field(
+        default_factory=DefaultAlarmSetting
+    )
     event_alarms: tuple[EventAlarmSetting, ...] = ()
     buttons: ButtonSettings = field(default_factory=ButtonSettings)
     snooze_minutes: int = 9
     summary_seconds: int = 10
     sound: bool = True
+
+
+def parse_time(value: object) -> time:
+    """Parse a strict zero-padded 24-hour ``HH:MM`` value."""
+    if not isinstance(value, str) or not _TIME_PATTERN.match(value):
+        raise SettingsError("Alarm time must use 24-hour HH:MM format")
+    hour, minute = value.split(":")
+    return time(int(hour), int(minute))
+
+
+def _parse_default_alarm(value: Any) -> DefaultAlarmSetting:
+    if value is None:
+        return DefaultAlarmSetting()
+    if not isinstance(value, dict):
+        raise SettingsError("'default_alarm' must be an object")
+    if "time" not in value:
+        raise SettingsError("Default alarm is missing its 'time' value")
+    enabled = value.get("enabled", True)
+    if not isinstance(enabled, bool):
+        raise SettingsError("Default alarm 'enabled' must be true or false")
+    sound = value.get("sound", "beep")
+    if not isinstance(sound, str):
+        raise SettingsError(
+            "Default alarm 'sound' must be one of: "
+            + ", ".join(ALARM_SOUND_NAMES)
+        )
+    sound = sound.strip().lower()
+    if sound not in ALARM_SOUND_NAMES:
+        raise SettingsError(
+            "Default alarm 'sound' must be one of: "
+            + ", ".join(ALARM_SOUND_NAMES)
+        )
+    return DefaultAlarmSetting(
+        at=parse_time(value["time"]),
+        enabled=enabled,
+        sound=sound,
+    )
 
 
 def _parse_event_alarms(value: Any) -> tuple[EventAlarmSetting, ...]:
@@ -110,11 +165,25 @@ def _parse_event_alarms(value: Any) -> tuple[EventAlarmSetting, ...]:
                 f"Event alarm '{normalized}' auto_alarm must be true or false"
             )
 
+        sound = item.get("sound", EventAlarmSetting.sound)
+        if not isinstance(sound, str):
+            raise SettingsError(
+                f"Event alarm '{normalized}' sound must be one of: "
+                + ", ".join(ALARM_SOUND_NAMES)
+            )
+        sound = sound.strip().lower()
+        if sound not in ALARM_SOUND_NAMES:
+            raise SettingsError(
+                f"Event alarm '{normalized}' sound must be one of: "
+                + ", ".join(ALARM_SOUND_NAMES)
+            )
+
         rules.append(
             EventAlarmSetting(
                 name=normalized,
                 minutes_before=minutes_before,
                 auto_alarm=auto_alarm,
+                sound=sound,
             )
         )
         seen.add(normalized)
@@ -221,6 +290,9 @@ def load_settings(path: Optional[str | Path] = None) -> Settings:
     return Settings(
         timezone=timezone,
         rotation=rotation,
+        default_alarm=_parse_default_alarm(
+            raw.get("default_alarm", raw.get("standard_alarm"))
+        ),
         event_alarms=_parse_event_alarms(raw.get("event_alarms")),
         buttons=_parse_buttons(raw.get("buttons")),
         snooze_minutes=snooze_minutes,
@@ -234,11 +306,17 @@ def settings_payload(settings: Settings) -> dict[str, Any]:
     return {
         "timezone": settings.timezone,
         "rotation": settings.rotation,
+        "default_alarm": {
+            "time": settings.default_alarm.at.strftime("%H:%M"),
+            "enabled": settings.default_alarm.enabled,
+            "sound": settings.default_alarm.sound,
+        },
         "event_alarms": [
             {
                 "name": rule.name,
                 "minutes_before": rule.minutes_before,
                 "auto_alarm": rule.auto_alarm,
+                "sound": rule.sound,
             }
             for rule in settings.event_alarms
         ],

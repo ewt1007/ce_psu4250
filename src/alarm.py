@@ -1,14 +1,15 @@
-"""Event alarm scheduling and snooze/dismiss controls."""
+"""Default and event alarm scheduling with snooze/dismiss controls."""
 
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from datetime import datetime, timedelta
 from enum import Enum
 from typing import Iterable, Optional, Protocol
 
-from .scheduler import ScheduledAlarm
-from .settings import Settings
+from .scheduler import ScheduledAlarm, scheduled_default_alarm
+from .settings import Settings, DefaultAlarmSetting
 
 LOG = logging.getLogger(__name__)
 
@@ -22,7 +23,7 @@ class AlarmState(str, Enum):
 class AlarmSound(Protocol):
     """A looping alarm sound."""
 
-    def start(self) -> None:
+    def start(self, sound: Optional[str] = None) -> None:
         ...
 
     def stop(self) -> None:
@@ -35,7 +36,7 @@ class AlarmSound(Protocol):
 class NullAlarmSound:
     """Silent alarm used for tests and ``--no-sound``."""
 
-    def start(self) -> None:
+    def start(self, sound: Optional[str] = None) -> None:
         pass
 
     def stop(self) -> None:
@@ -46,11 +47,11 @@ class NullAlarmSound:
 
 
 class AlarmController:
-    """Own the event alarm state machine.
+    """Own the Default and event alarm state machine.
 
-    The controller is independent of the display.  It watches event alarm
-    times, starts and stops sound, and handles snooze and dismiss.  There is no
-    repeating daily alarm; every alarm comes from the calendar.
+    The controller is independent of the display.  It watches the manually set
+    Default Alarm and scheduled event alarms, starts and stops sound, and
+    handles snooze and dismiss.
     """
 
     def __init__(
@@ -70,9 +71,32 @@ class AlarmController:
         self.active_alarm: Optional[ScheduledAlarm] = None
         self._last_update = now
 
+    @property
+    def default_alarm(self) -> DefaultAlarmSetting:
+        return self.settings.default_alarm
+
     def set_event_alarms(self, alarms: Iterable[ScheduledAlarm]) -> None:
         """Replace the event alarms the controller should consider."""
         self.event_alarms = tuple(alarms)
+
+    def set_default_alarm(
+        self,
+        *,
+        at=None,
+        enabled: Optional[bool] = None,
+        now: Optional[datetime] = None,
+    ) -> DefaultAlarmSetting:
+        """Update the manual Default Alarm and keep the settings in sync."""
+        changes = {}
+        if at is not None:
+            changes["at"] = at
+        if enabled is not None:
+            changes["enabled"] = enabled
+        updated = replace(self.default_alarm, **changes)
+        self.settings = replace(self.settings, default_alarm=updated)
+        if now is not None:
+            self._last_update = now
+        return updated
 
     def set_enabled(
         self, enabled: bool, now: Optional[datetime] = None
@@ -90,12 +114,15 @@ class AlarmController:
         return self.enabled
 
     def next_alarm(self, now: datetime) -> Optional[ScheduledAlarm]:
-        """Return the earliest event alarm after ``now``."""
+        """Return the earliest Default or event alarm after ``now``."""
         if not self.enabled:
             return None
         candidates = [
             alarm for alarm in self.event_alarms if alarm.at > now
         ]
+        default = scheduled_default_alarm(self.settings, now)
+        if default is not None:
+            candidates.append(default)
         if not candidates:
             return None
         return min(candidates, key=lambda alarm: alarm.at)
@@ -147,6 +174,23 @@ class AlarmController:
                 for alarm in self.event_alarms
                 if self._last_update < alarm.at <= now
             ]
+            default = self.default_alarm
+            if default.enabled:
+                occurrence = now.replace(
+                    hour=default.at.hour,
+                    minute=default.at.minute,
+                    second=0,
+                    microsecond=0,
+                )
+                if self._last_update < occurrence <= now:
+                    crossed.append(
+                        ScheduledAlarm(
+                            at=occurrence,
+                            label="DEFAULT ALARM",
+                            source="default",
+                            sound=default.sound,
+                        )
+                    )
             if crossed:
                 self._ring(
                     now, min(crossed, key=lambda alarm: alarm.at)
@@ -160,7 +204,7 @@ class AlarmController:
         self.state = AlarmState.RINGING
         self.ringing_since = now
         self.snooze_until = None
-        self.sound.start()
+        self.sound.start(alarm.sound)
 
     def _stop_sound(self) -> None:
         try:

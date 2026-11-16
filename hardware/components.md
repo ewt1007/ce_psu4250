@@ -19,9 +19,9 @@ of 640 bytes.
 
 | Component | Purpose |
 | --- | --- |
-| PAM8403 amplifier module | Drives the speaker from the board's audio output |
-| 3 W 8 Ω mini speaker | Alarm sound |
-| Three 16 mm coloured momentary buttons | Red snooze, green alarm-mode switch/dismiss, blue manual selection |
+| PAM8403 stereo amplifier module | Drives two speakers from the board's left/right audio output |
+| Two 40 mm 3 W 8 Ω mini speakers | Stereo alarm sound |
+| Three 16 mm coloured momentary buttons | Red snooze/Default Alarm editor, green alarm-mode switch/dismiss, blue manual selection |
 | Three 10 kΩ resistors | External pull-ups from the button GPIO lines to +3V3 |
 | Three 100 nF capacitors (optional) | Button noise suppression |
 | USB-to-TTL serial cable | Console access for setup and recovery |

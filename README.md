@@ -20,10 +20,10 @@ seven-segment segments are drawn black so only the lit segments glow.
 The drawing code uses only the Python standard library. It renders a 480×320
 landscape canvas and rotates it in software when copying to the native
 `/dev/fb0` framebuffer, so the panel does not need a kernel rotation setting.
-The framebuffer copy also swaps red and blue because the ST7796 panel uses BGR
-channel order; canvas values and PPM previews stay in normal RGB order. Each
-update copies only the rectangles that changed, which keeps the once-per-second
-refresh fast on the board.
+Color constants are pre-packed for the ST7796 panel's BGR channel order, so
+framebuffer copies stay direct and fast; PPM previews swap the channels back to
+normal RGB. Each update copies only the rectangles that changed, which keeps
+the once-per-second refresh fast on the board.
 
 ### Alarm controls and screens
 
@@ -31,7 +31,7 @@ Three panel-mount buttons connect directly to the Oz64 header:
 
 | Button | Header pin | GPIO | What it does |
 | --- | ---: | --- | --- |
-| Red — Snooze | 11 | `gpiochip1` line 11 | While ringing, silences the alarm for `snooze_minutes`; otherwise does nothing |
+| Red — Snooze | 11 | `gpiochip1` line 11 | While ringing, silences the alarm for `snooze_minutes`; otherwise opens the Default Alarm editor |
 | Green — Alarm Mode | 13 | `gpiochip1` line 12 | Turns alarm mode off or on; dismisses a ringing alarm |
 | Blue — Schedule | 15 | `gpiochip1` line 22 | Opens the manual alarm-selection screen |
 
@@ -52,14 +52,23 @@ alarm panel, and centers the date and time on the screen. Turning it back on
 restores the same event alarms that were active before; the button never
 changes which events are selected.
 
-The blue button opens the manual alarm-selection screen. It lists every event
-that overlaps the next 24 hours in large text and highlights the next event.
-Red moves the highlight to the next event, green turns that event's alarm on or
-off, and blue leaves the mode. The selected row uses a subtle dark-gray highlight that ends with the event
-text rather than spanning the screen, and the red, green, and blue footer hints
-use their button colours. An event whose alarm is on is drawn in green; there
-is no separate alarm-status column. The mode also exits after 15 seconds
-without a button press. The event list on the summary screen and in schedule
+The blue button opens the manual alarm-selection screen. The `DEFAULT ALARM`
+is always the first row, followed by up to five event alarms. Red moves the
+selection, green turns the selected alarm on or off, and blue leaves the mode.
+A small left-pointing arrow immediately after the alarm name marks the selected
+row, and the red, green, and blue footer hints use their button colours.
+Selection does not change the text colour; only an alarm that is on is drawn in
+green. The mode also exits after 15 seconds without a button press.
+
+When no alarm is sounding, the red button opens the Default Alarm editor. It
+shows a `DEFAULT ALARM` title, an auto-exit countdown, colored button hints,
+and `HH:MM`; the selected digit stays visible except for a brief blank each
+second. Blue cycles that digit
+through its valid values, and green advances to the next digit; green on the
+last minute digit wraps back to the hour tens digit. The editor enforces valid
+times (`00:00`–`23:59`), enabling the Default Alarm when a digit changes. Red
+or 15 seconds without a button press returns to the clock. The time is saved to
+`settings.json`. The event list on the summary screen and in schedule
 mode still uses the clearly labelled example calendar data until Google
 Calendar synchronization is added.
 
@@ -71,11 +80,11 @@ alarm should ring, and whether that type may create an automatic alarm:
 
 ```json
 "event_alarms": [
-  {"name": "CLASS", "minutes_before": 45, "auto_alarm": true},
-  {"name": "LUNCH", "minutes_before": 10, "auto_alarm": false},
-  {"name": "STUDY", "minutes_before": 15, "auto_alarm": false},
-  {"name": "PRACTICE", "minutes_before": 30, "auto_alarm": true},
-  {"name": "DINNER", "minutes_before": 10, "auto_alarm": false}
+  {"name": "CLASS", "minutes_before": 45, "auto_alarm": true, "sound": "chime"},
+  {"name": "LUNCH", "minutes_before": 10, "auto_alarm": false, "sound": "pulse"},
+  {"name": "STUDY", "minutes_before": 15, "auto_alarm": false, "sound": "beep"},
+  {"name": "PRACTICE", "minutes_before": 30, "auto_alarm": true, "sound": "rise"},
+  {"name": "DINNER", "minutes_before": 10, "auto_alarm": false, "sound": "bell"}
 ]
 ```
 
@@ -92,9 +101,20 @@ zero-minute buffer when switched on manually. Per-event overrides stay in
 memory and are preserved across alarm-mode changes and until the clock
 restarts.
 
-Event alarms use the speaker, flashing screen, snooze, and dismiss controls.
-If more than one alarm is due, the earliest one rings first, and the ringing
-screen shows the event name and start time.
+Event alarms use the flashing screen, snooze, and dismiss controls. If more
+than one alarm is due, the earliest one rings first, and the ringing screen
+shows the event name and start time.
+
+### Alarm sounds
+
+The two 40 mm 3 W 8 Ω speakers are driven by the left and right channels of a
+PAM8403 stereo amplifier. Generated WAV files are stereo, so both speakers play
+together. See `hardware/speaker_wiring.svg` for the full wiring diagram.
+
+Built-in profiles are `beep`, `chime`, `pulse`, `rise`, `bell`, and `siren`.
+The Default Alarm and every event-type rule can choose one with a `sound` key.
+Rules without a `sound` use `beep`. The top-level `sound` boolean remains the
+master audio switch.
 
 ### Configuration
 
@@ -104,31 +124,41 @@ Settings live in `config/settings.json`:
 {
   "timezone": "America/New_York",
   "rotation": 270,
+  "default_alarm": {
+    "time": "07:30",
+    "enabled": false,
+    "sound": "beep"
+  },
   "event_alarms": [
     {
       "name": "CLASS",
       "minutes_before": 45,
-      "auto_alarm": true
+      "auto_alarm": true,
+      "sound": "chime"
     },
     {
       "name": "LUNCH",
       "minutes_before": 10,
-      "auto_alarm": false
+      "auto_alarm": false,
+      "sound": "pulse"
     },
     {
       "name": "STUDY",
       "minutes_before": 15,
-      "auto_alarm": false
+      "auto_alarm": false,
+      "sound": "beep"
     },
     {
       "name": "PRACTICE",
       "minutes_before": 30,
-      "auto_alarm": true
+      "auto_alarm": true,
+      "sound": "rise"
     },
     {
       "name": "DINNER",
       "minutes_before": 10,
-      "auto_alarm": false
+      "auto_alarm": false,
+      "sound": "bell"
     }
   ],
   "buttons": {
@@ -149,14 +179,15 @@ Settings live in `config/settings.json`:
 | --- | --- |
 | `timezone` | IANA timezone name. Use `"local"` to follow the board's system timezone. |
 | `rotation` | `90` or `270` for landscape. The current mounting uses `270`; switch to `90` to flip the picture 180°. `0` and `180` are portrait. |
-| `event_alarms` | List of `{"name": "CLASS", "minutes_before": 45, "auto_alarm": true}` rules. Names are case-insensitive; `minutes_before` is 0–720 (default 15); `auto_alarm` defaults to `true`. Only the first matching event of each day alarms automatically. |
+| `default_alarm` | `{"time": "07:30", "enabled": false, "sound": "beep"}`. The manually edited daily alarm shown at the top of the selection screen. It is enabled automatically when its time is changed. |
+| `event_alarms` | List of `{"name": "CLASS", "minutes_before": 45, "auto_alarm": true, "sound": "chime"}` rules. Names are case-insensitive; `minutes_before` is 0–720 (default 15); `auto_alarm` defaults to `true`; `sound` defaults to `beep`. Only the first matching event of each day alarms automatically. |
 | `buttons.chip` | GPIO character device. The Oz64 header buttons are on `/dev/gpiochip1`. |
 | `buttons.snooze`, `toggle`, `schedule` | GPIO line numbers; each must be different. Defaults are 11, 12, and 22. `schedule` is the blue manual-selection button. The old `cancel` key is still accepted for compatibility. |
 | `buttons.debounce_ms` | Software debounce time; the default 60 ms is reliable for panel buttons. |
 | `buttons.poll_ms` | How often the main loop samples the GPIO lines. |
 | `snooze_minutes` | Snooze length, 1–60 minutes. |
 | `summary_seconds` | How long the post-dismiss greeting and event summary stays on screen, 0–300 seconds. `0` returns straight to the clock. |
-| `sound` | `true` to play the generated alarm tone, `false` for a silent visual alarm. |
+| `sound` | Master audio switch. `true` plays the selected alarm profile, `false` for a silent visual alarm. |
 
 The board's system clock is synchronized over NTP, so the displayed time is
 correct after boot without any manual setting. The system timezone was also set
@@ -174,12 +205,14 @@ python3 -m src.main --snapshot preview.ppm --no-fb --at 2026-11-13T14:05:09
 python3 -m src.main --snapshot alarm.ppm --screen alarm --no-fb
 python3 -m src.main --snapshot summary.ppm --screen summary --no-fb
 python3 -m src.main --snapshot schedule.ppm --screen schedule --no-fb
+python3 -m src.main --snapshot manual.ppm --screen manual --no-fb
 ```
 
 `--snapshot` writes a PPM preview and `--no-fb` renders without touching the
 panel, which is useful for checking layout changes from a development machine.
-`--screen alarm`, `--screen summary`, and `--screen schedule` preview the
-ringing, post-dismiss, and manual selection screens.
+`--screen alarm`, `--screen summary`, `--screen schedule`, and `--screen manual`
+preview the ringing, post-dismiss, manual selection, and Default Alarm editor
+screens.
 
 Useful runtime options:
 

@@ -1,4 +1,4 @@
-"""Calculate event wake-up times and build the upcoming alarm list."""
+"""Calculate Default and event alarm times and build the alarm list."""
 
 from __future__ import annotations
 
@@ -25,9 +25,38 @@ class ScheduledAlarm:
 
     at: datetime
     label: str
+    source: str = "event"
+    sound: str = "beep"
     event_key: Optional[str] = None
     event_start: Optional[datetime] = None
     event_end: Optional[datetime] = None
+
+    @property
+    def is_default(self) -> bool:
+        return self.source == "default"
+
+
+def scheduled_default_alarm(
+    settings: Settings, now: datetime
+) -> Optional[ScheduledAlarm]:
+    """Return the next occurrence of the manual Default Alarm."""
+    alarm = settings.default_alarm
+    if not alarm.enabled:
+        return None
+    occurrence = now.replace(
+        hour=alarm.at.hour,
+        minute=alarm.at.minute,
+        second=0,
+        microsecond=0,
+    )
+    if occurrence <= now:
+        occurrence += timedelta(days=1)
+    return ScheduledAlarm(
+        at=occurrence,
+        label="DEFAULT ALARM",
+        source="default",
+        sound=alarm.sound,
+    )
 
 
 def event_alarm_time(event: Event, minutes_before: int) -> datetime:
@@ -69,6 +98,7 @@ def scheduled_event_alarms(
             ScheduledAlarm(
                 at=at,
                 label=label,
+                sound=rule.sound if rule is not None else "beep",
                 event_key=event.key,
                 event_start=event.start,
                 event_end=event.end,

@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import logging
 import math
 import time as time_module
-from dataclasses import dataclass
-from datetime import datetime, timedelta
+from dataclasses import dataclass, replace
+from datetime import datetime, time, timedelta
 from enum import Enum
 from typing import Optional, Sequence
 
@@ -23,7 +24,7 @@ from .display import (
     Canvas,
     FramebufferDevice,
     draw_seven_segment,
-    rgb565,
+    panel_color,
 )
 from .event_filter import auto_alarm_keys, event_alarm_is_enabled
 from .events import (
@@ -33,47 +34,48 @@ from .events import (
     find_event,
 )
 from .font import GLYPH_HEIGHT, text_width
-from .scheduler import scheduled_event_alarms
-from .settings import Settings
+from .scheduler import ScheduledAlarm, scheduled_event_alarms, scheduled_default_alarm
+from .settings import Settings, DefaultAlarmSetting, save_settings
+
+LOG = logging.getLogger(__name__)
 
 # The clock is drawn in landscape: 480x320 logical pixels.  The native panel is
 # 320x480, so FramebufferDevice rotates the finished canvas by 90 or 270
 # degrees, depending on how the panel is mounted.
-BACKGROUND = rgb565(0, 0, 0)
-ACCENT = rgb565(0, 200, 170)
-DATE_COLOR = rgb565(120, 190, 220)
-TIME_COLOR = rgb565(235, 245, 255)
+BACKGROUND = panel_color(0, 0, 0)
+ACCENT = panel_color(0, 200, 170)
+DATE_COLOR = panel_color(120, 190, 220)
+TIME_COLOR = panel_color(235, 245, 255)
 COLON_COLOR = TIME_COLOR
-SEPARATOR = rgb565(30, 44, 58)
-LABEL_COLOR = rgb565(100, 125, 145)
-MUTED_COLOR = rgb565(82, 102, 118)
-ALARM_COLOR = rgb565(255, 190, 80)
+SEPARATOR = panel_color(30, 44, 58)
+LABEL_COLOR = panel_color(100, 125, 145)
+MUTED_COLOR = panel_color(82, 102, 118)
+ALARM_COLOR = panel_color(255, 190, 80)
 
 # The ringing screen deliberately breaks the normal colour scheme: deep red
 # with a bright banner so the alarm is recognisable from across a room.
-ALARM_BACKGROUND = rgb565(86, 0, 0)
-ALARM_BAND = rgb565(196, 18, 18)
-ALARM_TIME = rgb565(255, 255, 255)
-ALARM_TEXT = rgb565(255, 238, 158)
-ALARM_TEXT_ALT = rgb565(255, 255, 255)
-ALARM_PROMPT = rgb565(255, 214, 184)
-BUTTON_RED = rgb565(255, 64, 64)
-BUTTON_GREEN = rgb565(64, 240, 104)
-BUTTON_BLUE = rgb565(72, 152, 255)
+ALARM_BACKGROUND = panel_color(86, 0, 0)
+ALARM_BAND = panel_color(196, 18, 18)
+ALARM_TIME = panel_color(255, 255, 255)
+ALARM_TEXT = panel_color(255, 238, 158)
+ALARM_TEXT_ALT = panel_color(255, 255, 255)
+ALARM_PROMPT = panel_color(255, 214, 184)
+BUTTON_RED = panel_color(255, 64, 64)
+BUTTON_GREEN = panel_color(64, 240, 104)
+BUTTON_BLUE = panel_color(72, 152, 255)
 
-SUMMARY_BACKGROUND = rgb565(0, 20, 26)
-SUMMARY_ACCENT = rgb565(90, 230, 190)
-SUMMARY_TEXT = rgb565(216, 240, 246)
-SUMMARY_MUTED = rgb565(105, 145, 160)
+SUMMARY_BACKGROUND = panel_color(0, 20, 26)
+SUMMARY_ACCENT = panel_color(90, 230, 190)
+SUMMARY_TEXT = panel_color(216, 240, 246)
+SUMMARY_MUTED = panel_color(105, 145, 160)
 
 # Manual schedule mode.  It is a full-screen list so every event in the next
-# 24 hours gets a row and the selected event can be highlighted.
-SCHEDULE_BACKGROUND = rgb565(0, 20, 26)
-SCHEDULE_ACCENT = rgb565(90, 230, 190)
-SCHEDULE_TEXT = rgb565(216, 240, 246)
-SCHEDULE_MUTED = rgb565(105, 145, 160)
-SCHEDULE_SELECTED_BG = rgb565(52, 56, 60)
-SCHEDULE_ALARM_ON = rgb565(112, 235, 148)
+# 24 hours gets a row and the selected event is marked with an arrow.
+SCHEDULE_BACKGROUND = panel_color(0, 20, 26)
+SCHEDULE_ACCENT = panel_color(90, 230, 190)
+SCHEDULE_TEXT = panel_color(216, 240, 246)
+SCHEDULE_MUTED = panel_color(105, 145, 160)
+SCHEDULE_ALARM_ON = panel_color(112, 235, 148)
 SCHEDULE_TIMEOUT_SECONDS = 15
 
 DATE_Y = 10
@@ -118,11 +120,16 @@ SCHEDULE_DIVIDER_Y = 52
 SCHEDULE_ROWS_Y = 58
 SCHEDULE_ROW_HEIGHT = 36
 SCHEDULE_ROW_COUNT = 6
+SCHEDULE_EVENT_COUNT = SCHEDULE_ROW_COUNT - 1
 SCHEDULE_ROW_X = 10
 SCHEDULE_ROW_WIDTH = 460
 SCHEDULE_TIME_X = 24
-SCHEDULE_NAME_X = 212
+SCHEDULE_NAME_GAP = 18
+SCHEDULE_ARROW = "<"
+SCHEDULE_ARROW_SCALE = 3
 SCHEDULE_FOOTER_Y = 294
+
+MANUAL_ALARM_TIMEOUT_SECONDS = 15
 
 
 @dataclass(frozen=True)
@@ -141,6 +148,7 @@ class AppMode(str, Enum):
     SUMMARY = "summary"
     MESSAGE = "message"
     SCHEDULE = "schedule"
+    MANUAL_ALARM = "manual_alarm"
 
 
 class ClockApp:
@@ -155,11 +163,13 @@ class ClockApp:
         buttons: Optional[ButtonPoller] = None,
         events: Optional[Sequence[Event]] = None,
         summary_seconds: Optional[int] = None,
+        settings_path: Optional[str] = None,
         width: int = 480,
         height: int = 320,
     ):
         self.framebuffer = framebuffer
         self.settings = settings or Settings()
+        self.settings_path = settings_path
         if framebuffer is not None:
             width = framebuffer.logical_width
             height = framebuffer.logical_height
@@ -195,6 +205,8 @@ class ClockApp:
         self._schedule_events: tuple[Event, ...] = ()
         self.schedule_index = 0
         self._schedule_row_signatures: dict[int, tuple[object, ...]] = {}
+        self.manual_digits = [0, 0, 0, 0]
+        self.manual_digit = 0
 
     # ------------------------------------------------------------------
     # Mode handling
@@ -271,6 +283,174 @@ class ClockApp:
             for event in example_events(now)
         )
 
+    def _default_alarm_setting(self) -> DefaultAlarmSetting:
+        if self.alarm is not None:
+            return self.alarm.default_alarm
+        return self.settings.default_alarm
+
+    def _set_default_alarm(
+        self,
+        *,
+        at: Optional[time] = None,
+        enabled: Optional[bool] = None,
+        now: Optional[datetime] = None,
+    ) -> None:
+        if self.alarm is not None:
+            self.alarm.set_default_alarm(at=at, enabled=enabled, now=now)
+            self.settings = self.alarm.settings
+        else:
+            changes = {}
+            if at is not None:
+                changes["at"] = at
+            if enabled is not None:
+                changes["enabled"] = enabled
+            updated = replace(self._default_alarm_setting(), **changes)
+            self.settings = replace(self.settings, default_alarm=updated)
+
+        if self.settings_path is None:
+            return
+        try:
+            save_settings(self.settings, self.settings_path)
+        except OSError as error:
+            LOG.warning("Could not save settings: %s", error)
+
+    def _enter_manual_alarm(self, now: datetime) -> None:
+        default = self._default_alarm_setting()
+        self.manual_digits = [
+            default.at.hour // 10,
+            default.at.hour % 10,
+            default.at.minute // 10,
+            default.at.minute % 10,
+        ]
+        self.manual_digit = 0
+        self._set_mode(
+            AppMode.MANUAL_ALARM,
+            now,
+            until=now
+            + timedelta(seconds=MANUAL_ALARM_TIMEOUT_SECONDS),
+        )
+
+    def _manual_time(self) -> time:
+        hour = self.manual_digits[0] * 10 + self.manual_digits[1]
+        minute = self.manual_digits[2] * 10 + self.manual_digits[3]
+        return time(hour, minute)
+
+    def _manual_digit_max(self, index: int) -> int:
+        if index == 0:
+            return 2
+        if index == 1:
+            return 3 if self.manual_digits[0] == 2 else 9
+        if index == 2:
+            return 5
+        return 9
+
+    def _cycle_manual_digit(self, now: datetime) -> None:
+        index = self.manual_digit
+        maximum = self._manual_digit_max(index)
+        self.manual_digits[index] = (self.manual_digits[index] + 1) % (
+            maximum + 1
+        )
+        if index == 0 and self.manual_digits[0] == 2:
+            self.manual_digits[1] = min(self.manual_digits[1], 3)
+        self.mode_until = now + timedelta(
+            seconds=MANUAL_ALARM_TIMEOUT_SECONDS
+        )
+        self._set_default_alarm(
+            at=self._manual_time(), enabled=True, now=now
+        )
+
+    def _advance_manual_digit(self, now: datetime) -> None:
+        self.manual_digit = (self.manual_digit + 1) % 4
+        self.mode_until = now + timedelta(
+            seconds=MANUAL_ALARM_TIMEOUT_SECONDS
+        )
+
+    def _render_manual_alarm(self, moment: datetime) -> None:
+        canvas = self.canvas
+        canvas.fill_rect((canvas.width - 160) // 2, 3, 160, 2, ACCENT)
+        self._draw_cached_text(
+            "manual_title",
+            "DEFAULT ALARM",
+            SCHEDULE_TITLE_Y,
+            3,
+            ACCENT,
+            align="left",
+            margin=16,
+        )
+        remaining = 0
+        if self.mode_until is not None:
+            remaining = max(
+                0, math.ceil((self.mode_until - moment).total_seconds())
+            )
+        self._draw_cached_text(
+            "manual_countdown",
+            f"AUTO-EXIT {remaining:02d}S",
+            10,
+            2,
+            LABEL_COLOR,
+            align="right",
+            margin=16,
+        )
+        canvas.fill_rect(
+            16, SCHEDULE_DIVIDER_Y, canvas.width - 32, 1, SEPARATOR
+        )
+
+        total = 4 * DIGIT_WIDTH + 4 * DIGIT_GAP + COLON_WIDTH
+        x = (canvas.width - total) // 2
+        y = (
+            SCHEDULE_DIVIDER_Y
+            + (
+                SCHEDULE_FOOTER_Y
+                - SCHEDULE_DIVIDER_Y
+                - DIGIT_HEIGHT
+            )
+            // 2
+        )
+        positions = [x, x + DIGIT_WIDTH + DIGIT_GAP]
+        colon_x = positions[1] + DIGIT_WIDTH + DIGIT_GAP
+        positions.append(colon_x + COLON_WIDTH + DIGIT_GAP)
+        positions.append(positions[2] + DIGIT_WIDTH + DIGIT_GAP)
+
+        blink_off = moment.microsecond >= 900_000
+        digits = (
+            f"{self.manual_digits[0]}{self.manual_digits[1]}"
+            f"{self.manual_digits[2]}{self.manual_digits[3]}"
+        )
+        for index, (digit_x, character) in enumerate(zip(positions, digits)):
+            on_color = TIME_COLOR
+            if index == self.manual_digit and blink_off:
+                on_color = BACKGROUND
+            draw_seven_segment(
+                canvas,
+                digit_x,
+                y,
+                DIGIT_WIDTH,
+                DIGIT_HEIGHT,
+                int(character),
+                on_color,
+                BACKGROUND,
+                thickness=SEGMENT_THICKNESS,
+            )
+
+        center_x = colon_x + COLON_WIDTH // 2
+        for fraction in (0.32, 0.68):
+            canvas.fill_circle(
+                center_x,
+                y + int(DIGIT_HEIGHT * fraction),
+                COLON_RADIUS,
+                TIME_COLOR,
+            )
+
+        self._render_footer_hints(
+            "manual_footer",
+            (
+                ("RED EXIT", BUTTON_RED),
+                ("BLUE CHANGE", BUTTON_BLUE),
+                ("GREEN NEXT", BUTTON_GREEN),
+            ),
+            BACKGROUND,
+        )
+
     def _toggle_alarm_mode(self, now: datetime) -> None:
         """Turn alarm mode off or on without changing any event selection."""
         if self.alarm is None:
@@ -279,9 +459,11 @@ class ClockApp:
         self._set_mode(AppMode.NORMAL, now)
 
     def _enter_schedule(self, now: datetime) -> None:
-        """Open the next-24-hours list with the next event selected."""
+        """Open a list of the next six events with the first one selected."""
         self._refresh_example_events(now)
-        self._schedule_events = events_in_window(self.events, now)
+        self._schedule_events = events_in_window(self.events, now)[
+            :SCHEDULE_EVENT_COUNT
+        ]
         self.schedule_index = 0
         self._set_mode(
             AppMode.SCHEDULE,
@@ -302,21 +484,25 @@ class ClockApp:
             return
 
         self._touch_schedule(now)
+        row_count = 1 + len(self._schedule_events)
         if button == Button.SNOOZE:
-            if self._schedule_events:
-                self.schedule_index = (
-                    self.schedule_index + 1
-                ) % len(self._schedule_events)
+            self.schedule_index = (self.schedule_index + 1) % row_count
             return
 
         if button == Button.TOGGLE:
-            self._toggle_schedule_alarm()
+            self._toggle_schedule_alarm(now)
 
-    def _toggle_schedule_alarm(self) -> None:
-        if not self._schedule_events:
+    def _toggle_schedule_alarm(self, now: datetime) -> None:
+        if self.schedule_index == 0:
+            default = self._default_alarm_setting()
+            self._set_default_alarm(
+                enabled=not default.enabled, now=now
+            )
             return
 
-        index = min(self.schedule_index, len(self._schedule_events) - 1)
+        index = self.schedule_index - 1
+        if not 0 <= index < len(self._schedule_events):
+            return
         selected = self._schedule_events[index]
         current = find_event(self.events, selected.key)
         if current is None:
@@ -347,7 +533,13 @@ class ClockApp:
                 self._set_mode(AppMode.NORMAL, now)
 
         if (
-            self.mode in (AppMode.SUMMARY, AppMode.MESSAGE, AppMode.SCHEDULE)
+            self.mode
+            in (
+                AppMode.SUMMARY,
+                AppMode.MESSAGE,
+                AppMode.SCHEDULE,
+                AppMode.MANUAL_ALARM,
+            )
             and self.mode_until is not None
             and now >= self.mode_until
         ):
@@ -518,13 +710,18 @@ class ClockApp:
                 detail,
             )
 
-        alarms = scheduled_event_alarms(
-            self.events, self.settings, moment, future_only=True
+        alarms = list(
+            scheduled_event_alarms(
+                self.events, self.settings, moment, future_only=True
+            )
         )
+        default = scheduled_default_alarm(self.settings, moment)
+        if default is not None:
+            alarms.append(default)
         if not alarms:
             return None
 
-        next_alarm = alarms[0]
+        next_alarm = min(alarms, key=lambda alarm: alarm.at)
         detail = ""
         if (
             next_alarm.event_start is not None
@@ -534,8 +731,9 @@ class ClockApp:
                 f"{next_alarm.event_start:%a %H:%M}-"
                 f"{next_alarm.event_end:%H:%M}"
             ).upper()
+        label = "DEFAULT" if next_alarm.is_default else next_alarm.label
         return NextAlarmDisplay(
-            f"{format_clock_time(next_alarm.at)}  {next_alarm.label}",
+            f"{format_clock_time(next_alarm.at)}  {label}",
             SCHEDULE_ALARM_ON,
             detail,
         )
@@ -836,7 +1034,8 @@ class ClockApp:
     def _draw_schedule_row(
         self,
         slot: int,
-        event: Event,
+        time_text: str,
+        name_text: str,
         selected: bool,
         alarm_on: bool,
     ) -> None:
@@ -850,34 +1049,12 @@ class ClockApp:
             SCHEDULE_BACKGROUND,
         )
 
-        time_text = f"{event.start:%a %H:%M}-{event.end:%H:%M}"
-        name_text = event.name.upper()[:20]
-        if selected:
-            text_end = max(
-                SCHEDULE_TIME_X + text_width(time_text, 2),
-                SCHEDULE_NAME_X + text_width(name_text, 2),
-            )
-            highlight_width = min(
-                SCHEDULE_ROW_WIDTH,
-                text_end + 10 - SCHEDULE_ROW_X,
-            )
-            self.canvas.fill_rect(
-                SCHEDULE_ROW_X,
-                y,
-                highlight_width,
-                row_height,
-                SCHEDULE_SELECTED_BG,
-            )
-            self.canvas.fill_rect(
-                SCHEDULE_ROW_X, y, 4, row_height, SCHEDULE_ACCENT
-            )
-
-        if alarm_on:
-            event_color = SCHEDULE_ALARM_ON
-        elif selected:
-            event_color = SCHEDULE_TEXT
-        else:
-            event_color = SCHEDULE_MUTED
+        event_color = SCHEDULE_ALARM_ON if alarm_on else SCHEDULE_MUTED
+        name_x = (
+            SCHEDULE_TIME_X
+            + text_width(time_text, 2)
+            + SCHEDULE_NAME_GAP
+        )
 
         self.canvas.draw_text(
             SCHEDULE_TIME_X,
@@ -887,103 +1064,101 @@ class ClockApp:
             event_color,
         )
         self.canvas.draw_text(
-            SCHEDULE_NAME_X,
+            name_x,
             y + 10,
             name_text,
             2,
             event_color,
         )
 
+        if selected:
+            arrow_y = y + (
+                row_height - GLYPH_HEIGHT * SCHEDULE_ARROW_SCALE
+            ) // 2
+            arrow_x = name_x + text_width(name_text, 2) + 8
+            self.canvas.draw_text(
+                arrow_x,
+                arrow_y,
+                SCHEDULE_ARROW,
+                SCHEDULE_ARROW_SCALE,
+                SCHEDULE_ACCENT,
+            )
+
     def _render_schedule_rows(self, moment: datetime) -> None:
-        count = len(self._schedule_events)
-        if count == 0:
-            for slot in range(SCHEDULE_ROW_COUNT):
-                self._clear_schedule_row(slot)
-            self._draw_cached_text(
-                "schedule_empty_title",
-                "NO EVENTS",
-                120,
-                4,
-                SCHEDULE_TEXT,
-                center_x=self.canvas.width // 2,
-                background=SCHEDULE_BACKGROUND,
-            )
-            self._draw_cached_text(
-                "schedule_empty_note",
-                "IN THE NEXT 24 HOURS",
-                160,
-                2,
-                SCHEDULE_MUTED,
-                center_x=self.canvas.width // 2,
-                background=SCHEDULE_BACKGROUND,
-            )
-            self._draw_cached_text(
-                "schedule_empty_hint",
-                "BLUE TO EXIT",
-                190,
-                2,
-                BUTTON_BLUE,
-                center_x=self.canvas.width // 2,
-                background=SCHEDULE_BACKGROUND,
-            )
-            return
-
-        self._hide_cached_text("schedule_empty_title")
-        self._hide_cached_text("schedule_empty_note")
-        self._hide_cached_text("schedule_empty_hint")
-
-        if count <= SCHEDULE_ROW_COUNT:
-            window_start = 0
-        else:
-            half = SCHEDULE_ROW_COUNT // 2
-            window_start = max(
-                0,
-                min(self.schedule_index - half, count - SCHEDULE_ROW_COUNT),
-            )
-
         automatic = auto_alarm_keys(self.events, self.settings)
+        default = self._default_alarm_setting()
+        rows: list[tuple[tuple[object, ...], str, str, bool]] = [
+            (
+                ("default", default.at, default.enabled),
+                default.at.strftime("%H:%M"),
+                "DEFAULT ALARM",
+                default.enabled,
+            )
+        ]
+        for event in self._schedule_events:
+            rows.append(
+                (
+                    (event.key, event_alarm_is_enabled(event, automatic)),
+                    f"{event.start:%a %H:%M}-{event.end:%H:%M}",
+                    event.name.upper()[:19],
+                    event_alarm_is_enabled(event, automatic),
+                )
+            )
+
         for slot in range(SCHEDULE_ROW_COUNT):
-            index = window_start + slot
-            if index >= count:
+            if slot >= len(rows):
                 self._clear_schedule_row(slot)
                 continue
-
-            event = self._schedule_events[index]
-            selected = index == self.schedule_index
-            alarm_on = event_alarm_is_enabled(event, automatic)
+            key, time_text, name_text, alarm_on = rows[slot]
+            selected = slot == self.schedule_index
             signature = (
-                event.key,
+                key,
                 alarm_on,
                 selected,
                 moment.date(),
+                time_text,
+                name_text,
             )
             if self._schedule_row_signatures.get(slot) == signature:
                 continue
-            self._draw_schedule_row(slot, event, selected, alarm_on)
+            self._draw_schedule_row(
+                slot, time_text, name_text, selected, alarm_on
+            )
             self._schedule_row_signatures[slot] = signature
 
-    def _render_schedule_footer(self) -> None:
-        hints = (
-            ("RED NEXT", BUTTON_RED),
-            ("GREEN TOGGLE", BUTTON_GREEN),
-            ("BLUE EXIT", BUTTON_BLUE),
-        )
+    def _render_footer_hints(
+        self,
+        prefix: str,
+        hints: tuple[tuple[str, int], ...],
+        background: int,
+    ) -> None:
         gap = 18
         total = sum(text_width(text, 2) for text, _color in hints)
         total += gap * (len(hints) - 1)
         x = (self.canvas.width - total) // 2
         for index, (text, color) in enumerate(hints):
             self._draw_cached_text(
-                f"schedule_footer_{index}",
+                f"{prefix}_{index}",
                 text,
                 SCHEDULE_FOOTER_Y,
                 2,
                 color,
                 align="left",
                 margin=x,
-                background=SCHEDULE_BACKGROUND,
+                background=background,
             )
             x += text_width(text, 2) + gap
+
+    def _render_schedule_footer(self) -> None:
+        self._render_footer_hints(
+            "schedule_footer",
+            (
+                ("RED NEXT", BUTTON_RED),
+                ("GREEN TOGGLE", BUTTON_GREEN),
+                ("BLUE EXIT", BUTTON_BLUE),
+            ),
+            SCHEDULE_BACKGROUND,
+        )
 
     def _render_schedule(self, moment: datetime) -> None:
         canvas = self.canvas
@@ -1009,20 +1184,17 @@ class ClockApp:
             background=SCHEDULE_BACKGROUND,
         )
 
-        count = len(self._schedule_events)
-        if count:
-            self._draw_cached_text(
-                "schedule_position",
-                f"EVENT {self.schedule_index + 1} OF {count}",
-                10,
-                2,
-                SCHEDULE_MUTED,
-                align="right",
-                margin=16,
-                background=SCHEDULE_BACKGROUND,
-            )
-        else:
-            self._hide_cached_text("schedule_position")
+        count = 1 + len(self._schedule_events)
+        self._draw_cached_text(
+            "schedule_position",
+            f"ALARM {self.schedule_index + 1} OF {count}",
+            10,
+            2,
+            SCHEDULE_MUTED,
+            align="right",
+            margin=16,
+            background=SCHEDULE_BACKGROUND,
+        )
 
         remaining = 0
         if self.mode_until is not None:
@@ -1090,6 +1262,8 @@ class ClockApp:
             self._render_message(moment)
         elif self.mode == AppMode.SCHEDULE:
             self._render_schedule(moment)
+        elif self.mode == AppMode.MANUAL_ALARM:
+            self._render_manual_alarm(moment)
         else:
             self._render_normal(moment)
         return self.canvas
@@ -1118,6 +1292,16 @@ class ClockApp:
         self._render_schedule(moment)
         return self.canvas
 
+    def preview_manual_alarm(
+        self, moment: Optional[datetime] = None
+    ) -> Canvas:
+        """Render the Default Alarm editor without running the scheduler."""
+        if moment is None:
+            moment = self.clock.now()
+        self._enter_manual_alarm(moment)
+        self._render_manual_alarm(moment)
+        return self.canvas
+
     def handle_button(self, button: Button, now: Optional[datetime] = None) -> None:
         """Apply a debounced button press to the alarm state and screen."""
         if now is None:
@@ -1144,6 +1328,15 @@ class ClockApp:
             self._handle_schedule_button(button, now)
             return
 
+        if self.mode == AppMode.MANUAL_ALARM:
+            if button == Button.SNOOZE:
+                self._set_mode(AppMode.NORMAL, now)
+            elif button == Button.SCHEDULE:
+                self._cycle_manual_digit(now)
+            elif button == Button.TOGGLE:
+                self._advance_manual_digit(now)
+            return
+
         if self.mode != AppMode.NORMAL:
             return
 
@@ -1151,10 +1344,17 @@ class ClockApp:
             self._enter_schedule(now)
         elif button == Button.TOGGLE:
             self._toggle_alarm_mode(now)
-        # Red snooze does nothing while no alarm is sounding.
+        elif button == Button.SNOOZE:
+            self._enter_manual_alarm(now)
 
     def _render_key(self, moment: datetime) -> tuple[object, ...]:
-        flash = int(moment.timestamp() * 2) % 2 if self.mode == AppMode.RINGING else 0
+        if self.mode == AppMode.MANUAL_ALARM:
+            flash = 1 if moment.microsecond >= 900_000 else 0
+        elif self.mode == AppMode.RINGING:
+            flash = int(moment.timestamp() * 2) % 2
+        else:
+            flash = 0
+        default = self._default_alarm_setting()
         return (
             self.mode,
             moment.strftime("%Y%m%d%H%M%S"),
@@ -1164,6 +1364,10 @@ class ClockApp:
             len(self._schedule_events),
             tuple(event.alarm_enabled for event in self._schedule_events),
             self.alarm.enabled if self.alarm is not None else True,
+            default.at,
+            default.enabled,
+            self.manual_digit,
+            tuple(self.manual_digits),
         )
 
     def present(self) -> None:

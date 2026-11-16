@@ -1,6 +1,8 @@
 import struct
+import tempfile
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone
+from pathlib import Path
 
 from src.alarm import AlarmController, AlarmState
 from src.app import (
@@ -18,9 +20,10 @@ from src.app import (
     DATE_Y,
     DIGIT_HEIGHT,
     DIGIT_WIDTH,
+    SCHEDULE_ACCENT,
     SCHEDULE_ALARM_ON,
     SCHEDULE_BACKGROUND,
-    SCHEDULE_SELECTED_BG,
+    SCHEDULE_ROW_HEIGHT,
     SECONDS_DIGIT_HEIGHT,
     SECONDS_DIGIT_WIDTH,
     SECONDS_Y,
@@ -35,7 +38,13 @@ from src.clock import FixedClock
 from src.event_filter import auto_alarm_keys, event_alarm_is_enabled
 from src.events import Event
 from src.scheduler import ScheduledAlarm
-from src.settings import EventAlarmSetting, Settings
+from src.settings import (
+    EventAlarmSetting,
+    Settings,
+    DefaultAlarmSetting,
+    load_settings,
+    save_settings,
+)
 
 EST = timezone(timedelta(hours=-5), "EST")
 NOW = datetime(2026, 11, 13, 14, 5, 9, tzinfo=EST)
@@ -57,6 +66,16 @@ def color_rows(app: ClockApp, color: int) -> list[int]:
         for offset in range(0, len(pixels), 2)
         if pixels[offset : offset + 2] == needle
     ]
+
+
+def box_has_color(
+    app: ClockApp, color: int, x: int, y: int, width: int, height: int
+) -> bool:
+    for yy in range(y, y + height):
+        for xx in range(x, x + width):
+            if app.canvas.get_pixel(xx, yy) == color:
+                return True
+    return False
 
 
 class ClockAppTests(unittest.TestCase):
@@ -125,6 +144,7 @@ class ClockAppTests(unittest.TestCase):
     def test_main_screen_shows_only_the_next_event_alarm(self):
         app = self.make_app()
         app.handle_button(Button.SCHEDULE, NOW)
+        app.handle_button(Button.SNOOZE, NOW)
         app.handle_button(Button.SNOOZE, NOW)
         app.handle_button(Button.TOGGLE, NOW)
         app.handle_button(Button.SCHEDULE, NOW)
@@ -283,15 +303,22 @@ class ManualScheduleTests(unittest.TestCase):
                 "PRACTICE",
                 "DINNER",
                 "CLASS",
-                "LUNCH",
-                "CLASS",
             ],
         )
 
         app.render(NOW)
         self.assertIn("schedule_title", app._text_cache)
         self.assertIn("schedule_position", app._text_cache)
-        self.assertGreater(count_color(app, SCHEDULE_SELECTED_BG), 0)
+        self.assertTrue(
+            box_has_color(
+                app,
+                SCHEDULE_ACCENT,
+                10,
+                app._schedule_row_y(0),
+                460,
+                SCHEDULE_ROW_HEIGHT,
+            )
+        )
 
     def test_schedule_window_excludes_past_and_beyond_24_hours(self):
         events = (
@@ -321,16 +348,18 @@ class ManualScheduleTests(unittest.TestCase):
         app = self.make_schedule_app()
         app.handle_button(Button.SCHEDULE, NOW)
 
+        row_count = 1 + len(app._schedule_events)
         app.handle_button(Button.SNOOZE, NOW)
         self.assertEqual(app.schedule_index, 1)
 
-        for _ in range(len(app._schedule_events) - 1):
+        for _ in range(row_count - 1):
             app.handle_button(Button.SNOOZE, NOW)
         self.assertEqual(app.schedule_index, 0)
 
     def test_green_toggles_the_selected_event_alarm(self):
         app = self.make_schedule_app()
         app.handle_button(Button.SCHEDULE, NOW)
+        app.handle_button(Button.SNOOZE, NOW)
         selected = app._schedule_events[0]
         self.assertFalse(selected.alarm_enabled)
 
@@ -347,6 +376,7 @@ class ManualScheduleTests(unittest.TestCase):
     def test_schedule_screen_colours_alarm_on_events(self):
         app = self.make_schedule_app()
         app.handle_button(Button.SCHEDULE, NOW)
+        app.handle_button(Button.SNOOZE, NOW)
         app.handle_button(Button.TOGGLE, NOW)
         app.render(NOW)
         self.assertGreater(count_color(app, SCHEDULE_ALARM_ON), 0)
@@ -366,14 +396,25 @@ class ManualScheduleTests(unittest.TestCase):
             app._text_cache["schedule_footer_2"][2], BUTTON_BLUE
         )
 
-    def test_selected_highlight_ends_after_the_text(self):
+    def test_selected_row_uses_an_arrow_instead_of_a_full_highlight(self):
         app = self.make_schedule_app()
         app.handle_button(Button.SCHEDULE, NOW)
         app.render(NOW)
 
-        y = app._schedule_row_y(0) + 2
-        self.assertEqual(app.canvas.get_pixel(20, y), SCHEDULE_SELECTED_BG)
-        self.assertEqual(app.canvas.get_pixel(400, y), SCHEDULE_BACKGROUND)
+        y = app._schedule_row_y(0)
+        self.assertTrue(
+            box_has_color(
+                app,
+                SCHEDULE_ACCENT,
+                10,
+                y,
+                460,
+                SCHEDULE_ROW_HEIGHT,
+            )
+        )
+        self.assertEqual(
+            app.canvas.get_pixel(20, y + 2), SCHEDULE_BACKGROUND
+        )
 
     def test_schedule_screen_marks_automatic_events_green(self):
         app = self.make_schedule_app(
@@ -389,22 +430,27 @@ class ManualScheduleTests(unittest.TestCase):
         )
         app.handle_button(Button.SCHEDULE, NOW)
         automatic = auto_alarm_keys(app.events, app.settings)
-        while (
-            app._schedule_events[app.schedule_index].key not in automatic
-        ):
+        while True:
+            index = app.schedule_index
+            if index > 0:
+                event = app._schedule_events[index - 1]
+                if event.key in automatic:
+                    break
             app.handle_button(Button.SNOOZE, NOW)
         self.assertEqual(
-            app._schedule_events[app.schedule_index].name, "CLASS"
+            app._schedule_events[app.schedule_index - 1].name, "CLASS"
         )
         self.assertTrue(
             event_alarm_is_enabled(
-                app._schedule_events[app.schedule_index],
+                app._schedule_events[app.schedule_index - 1],
                 automatic,
             )
         )
 
         app.handle_button(Button.TOGGLE, NOW)
-        self.assertFalse(app._schedule_events[app.schedule_index].alarm_enabled)
+        self.assertFalse(
+            app._schedule_events[app.schedule_index - 1].alarm_enabled
+        )
         app.handle_button(Button.SCHEDULE, NOW)
         app.render(NOW)
 
@@ -441,11 +487,15 @@ class ManualScheduleTests(unittest.TestCase):
     def test_example_calendar_rolls_forward_and_keeps_event_alarms(self):
         app = self.make_schedule_app()
         app.handle_button(Button.SCHEDULE, NOW)
-        while not (
-            app._schedule_events[app.schedule_index].name == "CLASS"
-            and app._schedule_events[app.schedule_index].start.date()
-            > NOW.date()
-        ):
+        while True:
+            index = app.schedule_index
+            if index > 0:
+                event = app._schedule_events[index - 1]
+                if (
+                    event.name == "CLASS"
+                    and event.start.date() > NOW.date()
+                ):
+                    break
             app.handle_button(Button.SNOOZE, NOW)
         app.handle_button(Button.TOGGLE, NOW)
 
@@ -459,15 +509,21 @@ class ManualScheduleTests(unittest.TestCase):
         self.assertEqual(app._schedule_events[0].name, "CLASS")
         self.assertTrue(app._schedule_events[0].alarm_enabled)
 
-    def test_empty_schedule_shows_the_empty_state(self):
+    def test_schedule_always_lists_the_default_alarm(self):
         app = self.make_schedule_app(events=())
         app.handle_button(Button.SCHEDULE, NOW)
         app.render(NOW)
 
         self.assertEqual(app._schedule_events, ())
-        self.assertIn("schedule_empty_title", app._text_cache)
+        self.assertEqual(
+            app._text_cache["schedule_position"][0], "ALARM 1 OF 1"
+        )
+        self.assertNotIn("schedule_empty_title", app._text_cache)
 
         app.handle_button(Button.TOGGLE, NOW)
+        app.render(NOW)
+        self.assertGreater(count_color(app, SCHEDULE_ALARM_ON), 0)
+
         app.handle_button(Button.SNOOZE, NOW)
         self.assertEqual(app.mode, AppMode.SCHEDULE)
 
@@ -563,11 +619,11 @@ class AlarmModeTests(unittest.TestCase):
         self.assertEqual(min(color_rows(app, DATE_COLOR)), DATE_Y)
         self.assertEqual(min(color_rows(app, TIME_COLOR)), TIME_Y)
 
-    def test_idle_snooze_does_nothing(self):
+    def test_idle_red_opens_the_default_alarm_editor(self):
         app, controller = self.make_app()
 
         app.handle_button(Button.SNOOZE, NOW)
-        self.assertEqual(app.mode, AppMode.NORMAL)
+        self.assertEqual(app.mode, AppMode.MANUAL_ALARM)
         self.assertEqual(app.message, "")
         self.assertEqual(controller.state, AlarmState.IDLE)
 
@@ -606,6 +662,185 @@ class AlarmModeTests(unittest.TestCase):
         app.handle_button(Button.TOGGLE, app.clock.now())
         app.render(app.clock.now() + timedelta(minutes=1))
         self.assertEqual(controller.state, AlarmState.IDLE)
+
+
+class ManualAlarmTests(unittest.TestCase):
+    def make_app(
+        self,
+        moment=NOW,
+        *,
+        default=None,
+        controller=False,
+    ):
+        settings = Settings(
+            timezone="EST",
+            default_alarm=default or DefaultAlarmSetting(),
+        )
+        alarm_controller = (
+            AlarmController(settings, now=moment) if controller else None
+        )
+        app = ClockApp(
+            settings=settings,
+            clock=FixedClock(moment),
+            alarm_controller=alarm_controller,
+        )
+        return app, alarm_controller
+
+    def test_red_opens_the_editor_at_the_default_time(self):
+        app, _controller = self.make_app(
+            default=DefaultAlarmSetting(
+                at=time(6, 45), enabled=False
+            )
+        )
+        app.handle_button(Button.SNOOZE, NOW)
+
+        self.assertEqual(app.mode, AppMode.MANUAL_ALARM)
+        self.assertEqual(app.manual_digits, [0, 6, 4, 5])
+        self.assertEqual(app.manual_digit, 0)
+
+    def test_blue_changes_digits_and_green_advances(self):
+        app, _controller = self.make_app(
+            default=DefaultAlarmSetting(
+                at=time(7, 30), enabled=False
+            ),
+            controller=True,
+        )
+        app.handle_button(Button.SNOOZE, NOW)
+
+        app.handle_button(Button.SCHEDULE, NOW)
+        app.handle_button(Button.TOGGLE, NOW)
+        app.handle_button(Button.SCHEDULE, NOW)
+        app.handle_button(Button.TOGGLE, NOW)
+        app.handle_button(Button.SCHEDULE, NOW)
+        app.handle_button(Button.TOGGLE, NOW)
+        app.handle_button(Button.SCHEDULE, NOW)
+        app.handle_button(Button.TOGGLE, NOW)
+
+        self.assertEqual(app.manual_digit, 0)
+        self.assertEqual(app._default_alarm_setting().at, time(18, 41))
+        self.assertTrue(app._default_alarm_setting().enabled)
+
+    def test_hour_tens_clamps_hour_ones_to_a_valid_time(self):
+        app, _controller = self.make_app(
+            default=DefaultAlarmSetting(
+                at=time(19, 30), enabled=False
+            )
+        )
+        app.handle_button(Button.SNOOZE, NOW)
+        app.handle_button(Button.SCHEDULE, NOW)
+        self.assertEqual(app._default_alarm_setting().at, time(23, 30))
+
+        app.handle_button(Button.SCHEDULE, NOW)
+        self.assertEqual(app._default_alarm_setting().at, time(3, 30))
+
+    def test_minute_tens_wraps_at_five(self):
+        app, _controller = self.make_app(
+            default=DefaultAlarmSetting(
+                at=time(10, 59), enabled=False
+            )
+        )
+        app.handle_button(Button.SNOOZE, NOW)
+        app.handle_button(Button.TOGGLE, NOW)
+        app.handle_button(Button.TOGGLE, NOW)
+        app.handle_button(Button.SCHEDULE, NOW)
+
+        self.assertEqual(app._default_alarm_setting().at, time(10, 9))
+
+    def test_editor_shows_title_countdown_and_button_hints(self):
+        app, _controller = self.make_app()
+        app.handle_button(Button.SNOOZE, NOW)
+        app.render(NOW)
+
+        self.assertEqual(app._text_cache["manual_title"][0], "DEFAULT ALARM")
+        self.assertEqual(
+            app._text_cache["manual_countdown"][0], "AUTO-EXIT 15S"
+        )
+        self.assertEqual(
+            app._text_cache["manual_footer_0"][0], "RED EXIT"
+        )
+        self.assertEqual(
+            app._text_cache["manual_footer_0"][2], BUTTON_RED
+        )
+        self.assertEqual(
+            app._text_cache["manual_footer_1"][0], "BLUE CHANGE"
+        )
+        self.assertEqual(
+            app._text_cache["manual_footer_1"][2], BUTTON_BLUE
+        )
+        self.assertEqual(
+            app._text_cache["manual_footer_2"][0], "GREEN NEXT"
+        )
+        self.assertEqual(
+            app._text_cache["manual_footer_2"][2], BUTTON_GREEN
+        )
+
+    def test_red_exits_and_timeout_exits(self):
+        app, _controller = self.make_app()
+        app.handle_button(Button.SNOOZE, NOW)
+        app.handle_button(Button.SNOOZE, NOW)
+        self.assertEqual(app.mode, AppMode.NORMAL)
+
+        app.handle_button(Button.SNOOZE, NOW)
+        app.render(NOW + timedelta(seconds=16))
+        self.assertEqual(app.mode, AppMode.NORMAL)
+
+    def test_manual_screen_blinks_the_selected_digit(self):
+        app, _controller = self.make_app()
+        app.handle_button(Button.SNOOZE, NOW)
+        app.render(NOW)
+        first = bytes(app.canvas.pixels)
+
+        app.render(NOW + timedelta(milliseconds=950))
+        self.assertNotEqual(first, bytes(app.canvas.pixels))
+
+    def test_default_alarm_is_the_first_schedule_row(self):
+        app = ClockApp(
+            settings=Settings(timezone="EST"),
+            clock=FixedClock(NOW),
+        )
+        app.handle_button(Button.SCHEDULE, NOW)
+
+        self.assertEqual(app.schedule_index, 0)
+        app.render(NOW)
+        self.assertEqual(
+            app._text_cache["schedule_position"][0], "ALARM 1 OF 6"
+        )
+
+        app.handle_button(Button.TOGGLE, NOW)
+        self.assertTrue(app._default_alarm_setting().enabled)
+        app.handle_button(Button.SNOOZE, NOW)
+        self.assertEqual(app.schedule_index, 1)
+
+    def test_default_alarm_edits_are_persisted(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "settings.json"
+            settings = Settings(timezone="America/New_York")
+            save_settings(settings, path)
+            app = ClockApp(
+                settings=settings,
+                clock=FixedClock(NOW),
+                settings_path=str(path),
+            )
+
+            app.handle_button(Button.SNOOZE, NOW)
+            app.handle_button(Button.SCHEDULE, NOW)
+
+            loaded = load_settings(path)
+        self.assertEqual(loaded.default_alarm.at, time(17, 30))
+        self.assertTrue(loaded.default_alarm.enabled)
+
+    def test_default_alarm_can_be_the_next_alarm(self):
+        app, _controller = self.make_app(
+            default=DefaultAlarmSetting(
+                at=time(6, 45), enabled=True
+            )
+        )
+        app.render(NOW)
+
+        self.assertEqual(
+            app._text_cache["next_alarm_headline"][0],
+            "06:45  DEFAULT",
+        )
 
 
 class AlarmScreenTests(unittest.TestCase):
@@ -676,6 +911,33 @@ class AlarmScreenTests(unittest.TestCase):
         )
         return app, controller
 
+    def test_default_alarm_rings_and_green_dismisses_it(self):
+        moment = datetime(2026, 11, 14, 7, 59, 59, tzinfo=EST)
+        settings = Settings(
+            timezone="EST",
+            default_alarm=DefaultAlarmSetting(
+                at=time(8, 0), enabled=True
+            ),
+        )
+        controller = AlarmController(settings, now=moment)
+        app = ClockApp(
+            settings=settings,
+            clock=FixedClock(moment),
+            alarm_controller=controller,
+        )
+        app.render()
+        app.clock.current = datetime(2026, 11, 14, 8, 0, tzinfo=EST)
+        app.render()
+
+        self.assertEqual(controller.state, AlarmState.RINGING)
+        self.assertEqual(app.mode, AppMode.RINGING)
+        self.assertEqual(
+            app._text_cache["ring_label"][0], "DEFAULT ALARM"
+        )
+
+        app.handle_button(Button.TOGGLE, app.clock.now())
+        self.assertEqual(controller.state, AlarmState.IDLE)
+
     def test_event_alarm_rings_with_the_event_name(self):
         app, controller = self.make_event_alarm_app()
         app.render()
@@ -736,14 +998,17 @@ class AlarmScreenTests(unittest.TestCase):
         app.render()
         self.assertIn("message_text", app._text_cache)
 
-    def test_buttons_without_a_controller_are_mostly_ignored(self):
+    def test_buttons_without_a_controller_use_manual_mode_and_schedule(self):
         moment = datetime(2026, 11, 14, 22, 0, tzinfo=EST)
         app = ClockApp(settings=Settings(timezone="EST"), clock=FixedClock(moment))
-        for button in (Button.SNOOZE, Button.TOGGLE):
-            with self.subTest(button=button):
-                app.handle_button(button, app.clock.now())
-                self.assertEqual(app.mode, AppMode.NORMAL)
-                self.assertEqual(app.message, "")
+
+        app.handle_button(Button.SNOOZE, app.clock.now())
+        self.assertEqual(app.mode, AppMode.MANUAL_ALARM)
+        app.handle_button(Button.SNOOZE, app.clock.now())
+        self.assertEqual(app.mode, AppMode.NORMAL)
+
+        app.handle_button(Button.TOGGLE, app.clock.now())
+        self.assertEqual(app.mode, AppMode.NORMAL)
 
         app.handle_button(Button.SCHEDULE, app.clock.now())
         self.assertEqual(app.mode, AppMode.SCHEDULE)

@@ -1,6 +1,7 @@
 import json
 import tempfile
 import unittest
+from datetime import time
 from pathlib import Path
 
 from src.settings import (
@@ -8,7 +9,9 @@ from src.settings import (
     EventAlarmSetting,
     Settings,
     SettingsError,
+    DefaultAlarmSetting,
     load_settings,
+    parse_time,
     save_settings,
     settings_payload,
 )
@@ -36,11 +39,74 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(settings.timezone, "America/New_York")
         self.assertEqual(settings.rotation, 270)
 
+    def test_default_alarm_defaults_to_disabled_0730(self):
+        with tempfile.TemporaryDirectory() as directory:
+            settings = load_settings(Path(directory) / "missing.json")
+        self.assertEqual(
+            settings.default_alarm,
+            DefaultAlarmSetting(at=time(7, 30), enabled=False),
+        )
+
+    def test_default_alarm_is_loaded(self):
+        payload = {
+            "default_alarm": {
+                "time": "06:45",
+                "enabled": True,
+                "sound": "Bell",
+            }
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            settings = load_settings(self._write(directory, payload))
+        self.assertEqual(
+            settings.default_alarm,
+            DefaultAlarmSetting(
+                at=time(6, 45), enabled=True, sound="bell"
+            ),
+        )
+
+    def test_legacy_standard_alarm_key_is_still_accepted(self):
+        payload = {
+            "standard_alarm": {"time": "06:45", "enabled": True}
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            settings = load_settings(self._write(directory, payload))
+        self.assertEqual(
+            settings.default_alarm,
+            DefaultAlarmSetting(at=time(6, 45), enabled=True),
+        )
+
+    def test_invalid_default_alarm_is_rejected(self):
+        payloads = (
+            {"default_alarm": {"enabled": True}},
+            {"default_alarm": {"time": "7:30"}},
+            {"default_alarm": {"time": "07:60"}},
+            {"default_alarm": {"time": "07:30", "enabled": 1}},
+            {"default_alarm": {"time": "07:30", "sound": "nope"}},
+            {"default_alarm": {"time": "07:30", "sound": 1}},
+        )
+        for payload in payloads:
+            with self.subTest(payload=payload):
+                with tempfile.TemporaryDirectory() as directory:
+                    path = self._write(directory, payload)
+                    with self.assertRaises(SettingsError):
+                        load_settings(path)
+
+    def test_invalid_alarm_time_is_rejected(self):
+        for value in ("7:30", "24:00", "07:60", "0730", 730):
+            with self.subTest(value=value):
+                with self.assertRaises(SettingsError):
+                    parse_time(value)
+
     def test_event_alarm_rules_are_loaded(self):
         payload = {
             "event_alarms": [
-                {"name": "Class", "minutes_before": 45},
-                {"name": "gym", "minutes_before": 30, "auto_alarm": False},
+                {"name": "Class", "minutes_before": 45, "sound": "Chime"},
+                {
+                    "name": "gym",
+                    "minutes_before": 30,
+                    "auto_alarm": False,
+                    "sound": "rise",
+                },
             ]
         }
         with tempfile.TemporaryDirectory() as directory:
@@ -49,10 +115,16 @@ class SettingsTests(unittest.TestCase):
             settings.event_alarms,
             (
                 EventAlarmSetting(
-                    name="CLASS", minutes_before=45, auto_alarm=True
+                    name="CLASS",
+                    minutes_before=45,
+                    auto_alarm=True,
+                    sound="chime",
                 ),
                 EventAlarmSetting(
-                    name="GYM", minutes_before=30, auto_alarm=False
+                    name="GYM",
+                    minutes_before=30,
+                    auto_alarm=False,
+                    sound="rise",
                 ),
             ),
         )
@@ -67,6 +139,7 @@ class SettingsTests(unittest.TestCase):
         )
         self.assertEqual(settings.event_alarms[0].minutes_before, 15)
         self.assertTrue(settings.event_alarms[0].auto_alarm)
+        self.assertEqual(settings.event_alarms[0].sound, "beep")
 
     def test_duplicate_event_alarm_types_are_rejected(self):
         payload = {
@@ -91,6 +164,8 @@ class SettingsTests(unittest.TestCase):
             {"event_alarms": [{"name": "CLASS", "minutes_before": True}]},
             {"event_alarms": [{"name": "CLASS", "minutes_before": "45"}]},
             {"event_alarms": [{"name": "CLASS", "auto_alarm": 1}]},
+            {"event_alarms": [{"name": "CLASS", "sound": "nope"}]},
+            {"event_alarms": [{"name": "CLASS", "sound": 1}]},
         )
         for payload in payloads:
             with self.subTest(payload=payload):
@@ -193,9 +268,15 @@ class SettingsTests(unittest.TestCase):
         original = Settings(
             timezone="America/New_York",
             rotation=270,
+            default_alarm=DefaultAlarmSetting(
+                at=time(6, 45), enabled=True, sound="chime"
+            ),
             event_alarms=(
                 EventAlarmSetting(
-                    name="CLASS", minutes_before=45, auto_alarm=True
+                    name="CLASS",
+                    minutes_before=45,
+                    auto_alarm=True,
+                    sound="bell",
                 ),
             ),
             snooze_minutes=12,
@@ -210,10 +291,21 @@ class SettingsTests(unittest.TestCase):
 
     def test_payload_writes_event_alarms_and_buttons(self):
         payload = settings_payload(
-            Settings(event_alarms=(EventAlarmSetting("CLASS", 45),))
+            Settings(
+                default_alarm=DefaultAlarmSetting(
+                    at=time(6, 45), enabled=True, sound="chime"
+                ),
+                event_alarms=(
+                    EventAlarmSetting("CLASS", 45, sound="bell"),
+                ),
+            )
         )
         self.assertNotIn("alarm", payload)
         self.assertNotIn("skip_date", payload)
+        self.assertEqual(
+            payload["default_alarm"],
+            {"time": "06:45", "enabled": True, "sound": "chime"},
+        )
         self.assertEqual(
             payload["event_alarms"],
             [
@@ -221,6 +313,7 @@ class SettingsTests(unittest.TestCase):
                     "name": "CLASS",
                     "minutes_before": 45,
                     "auto_alarm": True,
+                    "sound": "bell",
                 }
             ],
         )

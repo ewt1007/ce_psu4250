@@ -9,6 +9,7 @@ from src.display import (
     FramebufferDevice,
     FramebufferGeometry,
     draw_seven_segment,
+    panel_color,
     rgb565,
     swap_red_blue,
 )
@@ -87,6 +88,11 @@ class CanvasTests(unittest.TestCase):
         self.assertEqual(swap_red_blue(RED), rgb565(0, 0, 255))
         self.assertEqual(swap_red_blue(rgb565(0, 255, 0)), rgb565(0, 255, 0))
 
+    def test_panel_color_swaps_red_and_blue_once(self):
+        self.assertEqual(panel_color(255, 0, 0), rgb565(0, 0, 255))
+        self.assertEqual(panel_color(0, 0, 255), rgb565(255, 0, 0))
+        self.assertEqual(panel_color(0, 255, 0), rgb565(0, 255, 0))
+
     def test_seven_segment_digits(self):
         canvas = Canvas(80, 160, BLACK)
         draw_seven_segment(canvas, 8, 8, 64, 136, 1, WHITE, DIM, thickness=10)
@@ -155,10 +161,7 @@ class FramebufferTests(unittest.TestCase):
 
             data = fb_path.read_bytes()
             offset = 20 * 640 + 10 * 2
-            self.assertEqual(
-                struct.unpack_from("<H", data, offset)[0],
-                swap_red_blue(RED),
-            )
+            self.assertEqual(struct.unpack_from("<H", data, offset)[0], RED)
             self.assertEqual(struct.unpack_from("<H", data, 0)[0], BLACK)
 
     def test_present_rotates_landscape_canvas(self):
@@ -183,10 +186,7 @@ class FramebufferTests(unittest.TestCase):
             data = fb_path.read_bytes()
             # Canvas (10..13, 20..22) maps to native (20..22, 466..469).
             red_offset = 466 * 640 + 20 * 2
-            self.assertEqual(
-                struct.unpack_from("<H", data, red_offset)[0],
-                swap_red_blue(RED),
-            )
+            self.assertEqual(struct.unpack_from("<H", data, red_offset)[0], RED)
             self.assertEqual(struct.unpack_from("<H", data, 0)[0], BLACK)
 
     def test_present_rotates_the_other_way(self):
@@ -210,10 +210,7 @@ class FramebufferTests(unittest.TestCase):
             data = fb_path.read_bytes()
             # Canvas (10..13, 20..22) maps to native (297..299, 10..13).
             red_offset = 10 * 640 + 297 * 2
-            self.assertEqual(
-                struct.unpack_from("<H", data, red_offset)[0],
-                swap_red_blue(RED),
-            )
+            self.assertEqual(struct.unpack_from("<H", data, red_offset)[0], RED)
             self.assertEqual(struct.unpack_from("<H", data, 0)[0], BLACK)
 
 

@@ -231,9 +231,9 @@ Here's some images and a video of the Manual Schedule Mode in action.
 - Turning alarm mode off cancels any ringing or snoozed alarm, hides the
   bottom panel, and centers the date and time on the screen. Turning it back
   on restores the same event alarms without changing their selected state.
-- The blue button still opens the manual alarm-selection screen. Red moves the
-  highlight, green toggles the selected event, and blue exits; the mode also
-  times out after 15 seconds.
+- The blue button still opens the manual alarm-selection screen, capped at the
+  next six events. Red moves the selection, green toggles the selected event,
+  and blue exits; the mode also times out after 15 seconds.
 - Red snooze does nothing unless an alarm is actually ringing. Green dismisses
   a ringing alarm.
 - Event alarms ring with the existing flashing screen, speaker, snooze, and
@@ -244,14 +244,58 @@ Here's some images and a video of the Manual Schedule Mode in action.
   its bottom edge, and the date and time have more vertical separation.
 - Replaced the compact 3x5 text font with a detailed 5x7 bitmap font and
   adjusted text scales so larger displays keep clean letter shapes.
-- The manual selection highlight is a subtle dark gray and ends with the
-  event text, and the footer hints are drawn in red, green, and blue.
-- The ST7796 panel uses BGR channel order, so framebuffer writes now swap red
-  and blue while the canvas and PPM previews remain in normal RGB order.
+- The manual selection row is marked with a small left-pointing arrow
+  immediately after the event name, and the footer hints are drawn in red,
+  green, and blue. Selection no longer changes the text colour; only events
+  with alarms on are green.
+- The ST7796 panel uses BGR channel order. Color constants are pre-packed for
+  that order so framebuffer updates stay direct and fast; PPM previews swap
+  the channels back to normal RGB.
+- The framebuffer copy remains limited to changed rectangles. The panel's
+  left-to-right scanout is hardware behaviour and cannot be skipped, but only
+  changed regions are sent over SPI.
 - Per-event overrides stay in memory and are preserved when alarm mode is
   turned off and back on.
 - Added `ScheduledAlarm`, an event filter, and scheduling helpers, plus tests
   for rule matching, first-of-day selection, buffers, alarm-mode switching,
-  manual selection, main-screen layout, and event ringing. 141 tests pass
+  manual selection, main-screen layout, and event ringing. 142 tests pass
   locally.
+
+## Week 15
+
+### Default Alarm and performance
+
+- Added a persistent `default_alarm` setting with a time and enabled flag.
+  It always appears as the first row of the manual alarm-selection screen,
+  followed by up to five event alarms.
+- Red on the main screen opens a Default Alarm editor showing only `HH:MM`.
+  The selected digit stays visible except for a brief blank each second; blue
+  cycles its value and green advances to the next digit, wrapping from minutes
+  back to hours. The editor only allows valid times and exits on red or after
+  15 seconds of inactivity. It shows a title, auto-exit countdown, and
+  red/blue/green button hints like the manual selection screen.
+- Changing a digit enables the Default Alarm and saves the updated settings.
+  Green on its selection row toggles it on or off.
+- Green dismisses a ringing alarm; red still snoozes while it sounds.
+- Removed the per-pixel BGR swap from framebuffer copies. Colors are packed
+  for the panel once, so updates are direct rectangle copies again. Board
+  measurements: full frame about 38 ms, a 100x100 dirty region about 4 ms.
+- The manual selection page now uses a small inline arrow after the alarm name
+  instead of highlighting the selected row.
+- Added tests for Default Alarm scheduling, persistence, digit editing,
+  valid-time constraints, timeout behavior, and selection-row ordering.
+
+### Alarm sounds and stereo speakers
+
+- Added six generated stereo alarm profiles: `beep`, `chime`, `pulse`, `rise`,
+  `bell`, and `siren`.
+- Both 40 mm 3 W 8 Ω speakers play together through the PAM8403 left and right
+  channels.
+- The Default Alarm and each event-type rule now carry a `sound` setting, so
+  different event types can ring with different tones.
+- The player caches the selected profile and falls back to `beep` for unknown
+  names.
+- Added tests for stereo WAV generation, distinct profiles, per-alarm sound
+  selection, keyboard-free editor hints, and settings validation. 166 tests
+  pass locally.
 
