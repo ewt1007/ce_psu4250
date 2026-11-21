@@ -3,13 +3,14 @@ import tempfile
 import unittest
 from datetime import time
 from pathlib import Path
+from unittest import mock
 
 from src.settings import (
     ButtonSettings,
-    EventAlarmSetting,
+    CalendarSetting,
+    DefaultAlarmSetting,
     Settings,
     SettingsError,
-    DefaultAlarmSetting,
     load_settings,
     parse_time,
     save_settings,
@@ -28,16 +29,155 @@ class SettingsTests(unittest.TestCase):
             settings = load_settings(Path(directory) / "missing.json")
         self.assertEqual(settings, Settings())
 
-    def test_loads_timezone_and_rotation(self):
+    def test_loads_timezone_rotation_and_refresh_interval(self):
         payload = {
             "timezone": "America/New_York",
             "rotation": 270,
+            "calendar_refresh_minutes": 30,
         }
         with tempfile.TemporaryDirectory() as directory:
-            path = self._write(directory, payload)
-            settings = load_settings(path)
+            settings = load_settings(self._write(directory, payload))
         self.assertEqual(settings.timezone, "America/New_York")
         self.assertEqual(settings.rotation, 270)
+        self.assertEqual(settings.calendar_refresh_minutes, 30)
+
+    def test_calendars_are_loaded_with_their_alarm_rules(self):
+        payload = {
+            "calendars": [
+                {
+                    "name": "Class",
+                    "url_env": "CLASS_CALENDAR_URL",
+                    "minutes_before": 45,
+                    "auto_alarm": True,
+                    "sound": "Chime",
+                },
+                {
+                    "name": "Study",
+                    "url": "https://example.com/study.ics",
+                    "minutes_before": 15,
+                    "auto_alarm": False,
+                },
+            ]
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            settings = load_settings(self._write(directory, payload))
+        self.assertEqual(
+            settings.calendars,
+            (
+                CalendarSetting(
+                    name="Class",
+                    url_env="CLASS_CALENDAR_URL",
+                    minutes_before=45,
+                    auto_alarm=True,
+                    sound="chime",
+                ),
+                CalendarSetting(
+                    name="Study",
+                    url="https://example.com/study.ics",
+                    minutes_before=15,
+                    auto_alarm=False,
+                    sound="beep",
+                ),
+            ),
+        )
+        self.assertEqual(settings.calendars[0].event_type, "class")
+        self.assertEqual(settings.calendars[1].event_type, "study")
+
+    def test_calendar_defaults_are_useful(self):
+        payload = {
+            "calendars": [
+                {"name": "Army", "url_env": "ARMY_CALENDAR_URL"}
+            ]
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            settings = load_settings(self._write(directory, payload))
+        calendar = settings.calendars[0]
+        self.assertEqual(calendar.minutes_before, 15)
+        self.assertTrue(calendar.auto_alarm)
+        self.assertEqual(calendar.sound, "beep")
+
+    def test_calendar_validation(self):
+        payloads = (
+            {"calendars": {"name": "Class"}},
+            {"calendars": [{"name": "Class"}]},
+            {"calendars": [{"url": "https://example.com/a.ics"}]},
+            {
+                "calendars": [
+                    {
+                        "name": "Class",
+                        "url": "https://example.com/a.ics",
+                        "url_env": "A_URL",
+                    }
+                ]
+            },
+            {"calendars": [{"name": "Class", "url_env": "BAD-NAME"}]},
+            {
+                "calendars": [
+                    {"name": "A", "url": "https://example.com/a.ics"},
+                    {"name": "B", "url": "https://example.com/a.ics"},
+                ]
+            },
+            {
+                "calendars": [
+                    {"name": "Class", "url": "https://example.com/a.ics"},
+                    {"name": "class", "url": "https://example.com/b.ics"},
+                ]
+            },
+            {
+                "calendars": [
+                    {
+                        "name": "Class",
+                        "url_env": "CLASS_URL",
+                        "minutes_before": -1,
+                    }
+                ]
+            },
+            {
+                "calendars": [
+                    {
+                        "name": "Class",
+                        "url_env": "CLASS_URL",
+                        "minutes_before": 721,
+                    }
+                ]
+            },
+            {
+                "calendars": [
+                    {
+                        "name": "Class",
+                        "url_env": "CLASS_URL",
+                        "auto_alarm": 1,
+                    }
+                ]
+            },
+            {
+                "calendars": [
+                    {
+                        "name": "Class",
+                        "url_env": "CLASS_URL",
+                        "sound": "nope",
+                    }
+                ]
+            },
+        )
+        for payload in payloads:
+            with self.subTest(payload=payload):
+                with tempfile.TemporaryDirectory() as directory:
+                    path = self._write(directory, payload)
+                    with self.assertRaises(SettingsError):
+                        load_settings(path)
+
+    def test_calendar_url_env_resolution(self):
+        source = CalendarSetting(
+            name="Class",
+            url_env="CLASS_CALENDAR_URL",
+        )
+        with mock.patch.dict(
+            "os.environ", {"CLASS_CALENDAR_URL": "https://example.com/c.ics"}
+        ):
+            self.assertEqual(
+                source.resolved_url(), "https://example.com/c.ics"
+            )
 
     def test_default_alarm_defaults_to_disabled_0730(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -97,83 +237,6 @@ class SettingsTests(unittest.TestCase):
                 with self.assertRaises(SettingsError):
                     parse_time(value)
 
-    def test_event_alarm_rules_are_loaded(self):
-        payload = {
-            "event_alarms": [
-                {"name": "Class", "minutes_before": 45, "sound": "Chime"},
-                {
-                    "name": "gym",
-                    "minutes_before": 30,
-                    "auto_alarm": False,
-                    "sound": "rise",
-                },
-            ]
-        }
-        with tempfile.TemporaryDirectory() as directory:
-            settings = load_settings(self._write(directory, payload))
-        self.assertEqual(
-            settings.event_alarms,
-            (
-                EventAlarmSetting(
-                    name="CLASS",
-                    minutes_before=45,
-                    auto_alarm=True,
-                    sound="chime",
-                ),
-                EventAlarmSetting(
-                    name="GYM",
-                    minutes_before=30,
-                    auto_alarm=False,
-                    sound="rise",
-                ),
-            ),
-        )
-
-    def test_event_alarm_defaults_are_useful(self):
-        payload = {"event_alarms": [{"name": "CLASS"}]}
-        with tempfile.TemporaryDirectory() as directory:
-            settings = load_settings(self._write(directory, payload))
-        self.assertEqual(
-            settings.event_alarms,
-            (EventAlarmSetting(name="CLASS"),),
-        )
-        self.assertEqual(settings.event_alarms[0].minutes_before, 15)
-        self.assertTrue(settings.event_alarms[0].auto_alarm)
-        self.assertEqual(settings.event_alarms[0].sound, "beep")
-
-    def test_duplicate_event_alarm_types_are_rejected(self):
-        payload = {
-            "event_alarms": [
-                {"name": "CLASS"},
-                {"name": " class "},
-            ]
-        }
-        with tempfile.TemporaryDirectory() as directory:
-            path = self._write(directory, payload)
-            with self.assertRaises(SettingsError):
-                load_settings(path)
-
-    def test_invalid_event_alarm_rules_are_rejected(self):
-        payloads = (
-            {"event_alarms": {"name": "CLASS"}},
-            {"event_alarms": ["CLASS"]},
-            {"event_alarms": [{}]},
-            {"event_alarms": [{"name": "  "}]},
-            {"event_alarms": [{"name": "CLASS", "minutes_before": -1}]},
-            {"event_alarms": [{"name": "CLASS", "minutes_before": 721}]},
-            {"event_alarms": [{"name": "CLASS", "minutes_before": True}]},
-            {"event_alarms": [{"name": "CLASS", "minutes_before": "45"}]},
-            {"event_alarms": [{"name": "CLASS", "auto_alarm": 1}]},
-            {"event_alarms": [{"name": "CLASS", "sound": "nope"}]},
-            {"event_alarms": [{"name": "CLASS", "sound": 1}]},
-        )
-        for payload in payloads:
-            with self.subTest(payload=payload):
-                with tempfile.TemporaryDirectory() as directory:
-                    path = self._write(directory, payload)
-                    with self.assertRaises(SettingsError):
-                        load_settings(path)
-
     def test_invalid_rotation_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             path = self._write(directory, {"rotation": 45})
@@ -185,6 +248,16 @@ class SettingsTests(unittest.TestCase):
             path = self._write(directory, {"timezone": "Mars/Olympus"})
             with self.assertRaises(SettingsError):
                 load_settings(path)
+
+    def test_invalid_refresh_interval_is_rejected(self):
+        for value in (0, 1441, "15", True):
+            with self.subTest(value=value):
+                with tempfile.TemporaryDirectory() as directory:
+                    path = self._write(
+                        directory, {"calendar_refresh_minutes": value}
+                    )
+                    with self.assertRaises(SettingsError):
+                        load_settings(path)
 
     def test_invalid_json_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -268,16 +341,18 @@ class SettingsTests(unittest.TestCase):
         original = Settings(
             timezone="America/New_York",
             rotation=270,
-            default_alarm=DefaultAlarmSetting(
-                at=time(6, 45), enabled=True, sound="chime"
-            ),
-            event_alarms=(
-                EventAlarmSetting(
-                    name="CLASS",
+            calendars=(
+                CalendarSetting(
+                    name="Class",
+                    url_env="CLASS_CALENDAR_URL",
                     minutes_before=45,
                     auto_alarm=True,
-                    sound="bell",
+                    sound="chime",
                 ),
+            ),
+            calendar_refresh_minutes=30,
+            default_alarm=DefaultAlarmSetting(
+                at=time(6, 45), enabled=True, sound="bell"
             ),
             snooze_minutes=12,
             summary_seconds=5,
@@ -289,33 +364,43 @@ class SettingsTests(unittest.TestCase):
             loaded = load_settings(path)
         self.assertEqual(loaded, original)
 
-    def test_payload_writes_event_alarms_and_buttons(self):
+    def test_payload_writes_calendars_and_buttons(self):
         payload = settings_payload(
             Settings(
                 default_alarm=DefaultAlarmSetting(
                     at=time(6, 45), enabled=True, sound="chime"
                 ),
-                event_alarms=(
-                    EventAlarmSetting("CLASS", 45, sound="bell"),
+                calendars=(
+                    CalendarSetting(
+                        name="Class",
+                        url_env="CLASS_CALENDAR_URL",
+                        minutes_before=45,
+                        auto_alarm=True,
+                        sound="bell",
+                    ),
                 ),
             )
         )
         self.assertNotIn("alarm", payload)
         self.assertNotIn("skip_date", payload)
+        self.assertNotIn("event_alarms", payload)
+        self.assertNotIn("calendar_url", payload)
         self.assertEqual(
-            payload["default_alarm"],
-            {"time": "06:45", "enabled": True, "sound": "chime"},
-        )
-        self.assertEqual(
-            payload["event_alarms"],
+            payload["calendars"],
             [
                 {
-                    "name": "CLASS",
+                    "name": "Class",
+                    "url_env": "CLASS_CALENDAR_URL",
                     "minutes_before": 45,
                     "auto_alarm": True,
                     "sound": "bell",
                 }
             ],
+        )
+        self.assertEqual(payload["calendar_refresh_minutes"], 15)
+        self.assertEqual(
+            payload["default_alarm"],
+            {"time": "06:45", "enabled": True, "sound": "chime"},
         )
         self.assertIn("buttons", payload)
         self.assertEqual(payload["buttons"]["snooze"], 11)

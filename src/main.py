@@ -13,9 +13,15 @@ from .alarm import AlarmController, NullAlarmSound
 from .app import ClockApp
 from .audio import ToneAlarm
 from .buttons import Button, ButtonError, open_button_reader
+from .calendar_sync import CalendarSync
 from .clock import Clock, FixedClock, resolve_timezone
 from .display import Canvas, DisplayError, FramebufferDevice, swap_red_blue
-from .settings import DEFAULT_CONFIG_PATH, SettingsError, load_settings
+from .settings import (
+    DEFAULT_CONFIG_PATH,
+    REPO_ROOT,
+    SettingsError,
+    load_settings,
+)
 
 
 def _write_ppm(canvas: Canvas, path: str | Path) -> None:
@@ -93,6 +99,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="run the alarm without trying to play a sound",
     )
     parser.add_argument(
+        "--sync-calendar",
+        action="store_true",
+        help="fetch the configured calendars once, cache them, and exit",
+    )
+    parser.add_argument(
         "--test-alarm",
         action="store_true",
         help="ring the next event alarm immediately (or a test alarm)",
@@ -132,6 +143,41 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         clock = FixedClock(fixed)
 
     preview = args.snapshot is not None
+    calendar_timezone = timezone or datetime.now().astimezone().tzinfo
+    calendar_sources = list(settings.calendars)
+
+    calendar_sync: Optional[CalendarSync] = None
+    initial_events = ()
+    if calendar_sources:
+        cache_path = REPO_ROOT / "data" / "calendar_events.json"
+        calendar_sync = CalendarSync(
+            calendar_sources,
+            calendar_timezone,
+            cache_path,
+            refresh_seconds=settings.calendar_refresh_minutes * 60,
+        )
+        if args.sync_calendar:
+            events = calendar_sync.refresh_once()
+            if events is None:
+                return 2
+            print(f"Synced {len(events)} calendar events")
+            for event in events:
+                kind = f" [{event.event_type}]" if event.event_type else ""
+                print(
+                    f"{event.start:%a %Y-%m-%d %H:%M}-"
+                    f"{event.end:%H:%M} {event.name}{kind}"
+                )
+            return 0
+        cached = calendar_sync.cached_events
+        initial_events = cached if cached is not None else ()
+        if not preview and not args.at:
+            calendar_sync.start()
+    elif args.sync_calendar:
+        logging.error(
+            "No calendar sources configured. Add entries to 'calendars'."
+        )
+        return 2
+
     use_sound = settings.sound and not args.no_sound and not preview
     sound = ToneAlarm() if use_sound else NullAlarmSound()
     controller = AlarmController(
@@ -179,7 +225,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             clock,
             alarm_controller=controller,
             buttons=buttons,
+            events=initial_events,
             settings_path=args.config,
+            calendar_sync=calendar_sync,
         )
 
         if args.snapshot:
@@ -208,10 +256,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             controller.force_ring(clock.now())
 
         logging.info(
-            "Clock running: timezone=%s, rotation=%s, event_alarms=%s, buttons=%s, sound=%s",
+            "Clock running: timezone=%s, rotation=%s, calendars=%s, "
+            "buttons=%s, sound=%s",
             settings.timezone or "local",
             settings.rotation,
-            len(settings.event_alarms),
+            len(settings.calendars),
             "on" if buttons is not None else "off",
             "on" if use_sound else "off",
         )
@@ -223,6 +272,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     except KeyboardInterrupt:
         return 0
     finally:
+        if calendar_sync is not None:
+            calendar_sync.stop()
         if app is not None:
             app.close()
         else:

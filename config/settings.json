@@ -1,43 +1,42 @@
 {
   "timezone": "America/New_York",
   "rotation": 270,
-  "default_alarm": {
-    "time": "07:30",
-    "enabled": false,
-    "sound": "beep"
-  },
-  "event_alarms": [
+  "calendars": [
     {
-      "name": "CLASS",
+      "name": "Class",
+      "url_env": "CLASS_ICS_URL",
       "minutes_before": 45,
       "auto_alarm": true,
       "sound": "chime"
     },
     {
-      "name": "LUNCH",
-      "minutes_before": 10,
-      "auto_alarm": false,
-      "sound": "pulse"
+      "name": "Appointment",
+      "url_env": "APPOINTMENT_ICS_URL",
+      "minutes_before": 30,
+      "auto_alarm": true,
+      "sound": "bell"
     },
     {
-      "name": "STUDY",
+      "name": "Army",
+      "url_env": "ARMY_ICS_URL",
+      "minutes_before": 30,
+      "auto_alarm": true,
+      "sound": "siren"
+    },
+    {
+      "name": "Study",
+      "url_env": "STUDY_ICS_URL",
       "minutes_before": 15,
       "auto_alarm": false,
       "sound": "beep"
-    },
-    {
-      "name": "PRACTICE",
-      "minutes_before": 30,
-      "auto_alarm": true,
-      "sound": "rise"
-    },
-    {
-      "name": "DINNER",
-      "minutes_before": 10,
-      "auto_alarm": false,
-      "sound": "bell"
     }
   ],
+  "calendar_refresh_minutes": 15,
+  "default_alarm": {
+    "time": "07:30",
+    "enabled": false,
+    "sound": "beep"
+  },
   "buttons": {
     "chip": "/dev/gpiochip1",
     "snooze": 11,

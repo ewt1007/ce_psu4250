@@ -12,6 +12,7 @@ from typing import Optional, Sequence
 
 from .alarm import AlarmController, AlarmState
 from .buttons import Button, ButtonPoller
+from .calendar_sync import CalendarSync
 from .clock import (
     Clock,
     format_clock_time,
@@ -27,14 +28,9 @@ from .display import (
     panel_color,
 )
 from .event_filter import auto_alarm_keys, event_alarm_is_enabled
-from .events import (
-    Event,
-    events_in_window,
-    example_events,
-    find_event,
-)
+from .events import Event, events_in_window, find_event
 from .font import GLYPH_HEIGHT, text_width
-from .scheduler import ScheduledAlarm, scheduled_event_alarms, scheduled_default_alarm
+from .scheduler import scheduled_default_alarm, scheduled_event_alarms
 from .settings import Settings, DefaultAlarmSetting, save_settings
 
 LOG = logging.getLogger(__name__)
@@ -164,12 +160,14 @@ class ClockApp:
         events: Optional[Sequence[Event]] = None,
         summary_seconds: Optional[int] = None,
         settings_path: Optional[str] = None,
+        calendar_sync: Optional[CalendarSync] = None,
         width: int = 480,
         height: int = 320,
     ):
         self.framebuffer = framebuffer
         self.settings = settings or Settings()
         self.settings_path = settings_path
+        self.calendar_sync = calendar_sync
         if framebuffer is not None:
             width = framebuffer.logical_width
             height = framebuffer.logical_height
@@ -183,9 +181,8 @@ class ClockApp:
         self.clock = clock
         self.alarm = alarm_controller
         self.buttons = buttons
-        self.events_are_examples = events is None
         self.events: tuple[Event, ...] = (
-            tuple(events) if events is not None else example_events(clock.now())
+            tuple(events) if events is not None else ()
         )
         self.summary_seconds = (
             self.settings.summary_seconds
@@ -258,19 +255,8 @@ class ClockApp:
             message=text,
         )
 
-    def _refresh_example_events(self, now: datetime) -> None:
-        """Roll the example calendar forward when the date changes.
-
-        The clock is expected to run for days at a time, so the example
-        calendar cannot stay anchored to the day the process started.  Keep
-        alarm switches for events that are still in the new two-day range by
-        matching their stable keys.
-        """
-        if not self.events_are_examples:
-            return
-        if self.events and self.events[0].start.date() == now.date():
-            return
-
+    def _apply_calendar_events(self, events: Sequence[Event]) -> None:
+        """Replace calendar events while preserving manual alarm overrides."""
         overrides = {
             event.key: event.alarm_enabled
             for event in self.events
@@ -280,7 +266,7 @@ class ClockApp:
             event.with_alarm(overrides[event.key])
             if event.key in overrides
             else event
-            for event in example_events(now)
+            for event in events
         )
 
     def _default_alarm_setting(self) -> DefaultAlarmSetting:
@@ -460,7 +446,6 @@ class ClockApp:
 
     def _enter_schedule(self, now: datetime) -> None:
         """Open a list of the next six events with the first one selected."""
-        self._refresh_example_events(now)
         self._schedule_events = events_in_window(self.events, now)[
             :SCHEDULE_EVENT_COUNT
         ]
@@ -520,7 +505,10 @@ class ClockApp:
         )
 
     def _advance_mode(self, now: datetime) -> None:
-        self._refresh_example_events(now)
+        if self.calendar_sync is not None:
+            update = self.calendar_sync.take_update()
+            if update is not None:
+                self._apply_calendar_events(update)
         if self.alarm is not None:
             self.alarm.set_event_alarms(
                 scheduled_event_alarms(self.events, self.settings, now)
@@ -1000,18 +988,6 @@ class ClockApp:
             center_x=width // 2,
             background=SUMMARY_BACKGROUND,
         )
-        if self.events_are_examples:
-            self._draw_cached_text(
-                "summary_example",
-                "EXAMPLE CALENDAR DATA",
-                310,
-                1,
-                SUMMARY_MUTED,
-                center_x=width // 2,
-                background=SUMMARY_BACKGROUND,
-            )
-        else:
-            self._hide_cached_text("summary_example")
 
     # ------------------------------------------------------------------
     # Manual schedule screen

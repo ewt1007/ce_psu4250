@@ -69,37 +69,122 @@ last minute digit wraps back to the hour tens digit. The editor enforces valid
 times (`00:00`–`23:59`), enabling the Default Alarm when a digit changes. Red
 or 15 seconds without a button press returns to the clock. The time is saved to
 `settings.json`. The event list on the summary screen and in schedule
-mode still uses the clearly labelled example calendar data until Google
-Calendar synchronization is added.
+mode shows the events synchronized from the configured calendars; with no
+calendars configured, only the Default Alarm is available.
 
 ### Event wake-up alarms
 
-Each event type can have its own wake-up buffer. The `event_alarms` list in the
-configuration names the valid types, how many minutes before the event the
-alarm should ring, and whether that type may create an automatic alarm:
+Each calendar owns its alarm rule. The calendar's `name` is the event type;
+its `minutes_before`, `auto_alarm`, and `sound` fields control every event
+synchronized from that calendar:
 
 ```json
-"event_alarms": [
-  {"name": "CLASS", "minutes_before": 45, "auto_alarm": true, "sound": "chime"},
-  {"name": "LUNCH", "minutes_before": 10, "auto_alarm": false, "sound": "pulse"},
-  {"name": "STUDY", "minutes_before": 15, "auto_alarm": false, "sound": "beep"},
-  {"name": "PRACTICE", "minutes_before": 30, "auto_alarm": true, "sound": "rise"},
-  {"name": "DINNER", "minutes_before": 10, "auto_alarm": false, "sound": "bell"}
+"calendars": [
+  {
+    "name": "Class",
+    "url_env": "CLASS_ICS_URL",
+    "minutes_before": 45,
+    "auto_alarm": true,
+    "sound": "chime"
+  },
+  {
+    "name": "Appointment",
+    "url_env": "APPOINTMENT_ICS_URL",
+    "minutes_before": 30,
+    "auto_alarm": true,
+    "sound": "bell"
+  }
 ]
 ```
 
-Names match the calendar event name without regard to case, so `Class` and
-`CLASS` use the same rule. Only the first matching event of each calendar day
-becomes the automatic alarm; later matching events never create a second one.
-A type with `auto_alarm: false` never creates an automatic alarm; it only
-supplies its buffer when an event is enabled explicitly.
+Calendar-name matching is case-insensitive. Only the earliest event of each
+calendar day whose calendar has `auto_alarm: true` becomes the automatic
+alarm; later events never create a second one. A calendar with
+`auto_alarm: false` never creates an automatic alarm; it only supplies its
+buffer when an event is enabled explicitly.
 
 The green button in the manual alarm-selection screen overrides the automatic
 choice for that one event. An event that is automatic can be turned off, and an
-event that is off can be turned on; an event with no configured rule uses a
-zero-minute buffer when switched on manually. Per-event overrides stay in
-memory and are preserved across alarm-mode changes and until the clock
-restarts.
+event that is off can be turned on. Every event comes from a configured
+calendar, so no event exists without one. Per-event overrides stay in memory
+and are preserved across alarm-mode changes and until the clock restarts.
+
+### Google Calendar sync
+
+The clock reads a calendar through Google Calendar's read-only **Secret address
+in iCal format**. This works on the headless board without OAuth:
+
+1. Open Google Calendar on a computer.
+2. Open **Settings → Settings for my calendars → [your calendar] → Integrate
+   calendar**.
+3. Copy **Secret address in iCal format**.
+4. Add one entry to `calendars` for each Google calendar.
+5. Test once with:
+
+```bash
+python3 -m src.main --sync-calendar
+```
+
+Multiple calendars can be synchronized at once. Each entry has a `name`,
+exactly one of `url` or `url_env`, and the alarm fields described above. The
+calendar name is used as the event type for alarm-rule matching, while the
+event title from the feed is kept for display:
+
+```json
+"calendars": [
+  {
+    "name": "Class",
+    "url_env": "CLASS_ICS_URL",
+    "minutes_before": 45,
+    "auto_alarm": true,
+    "sound": "chime"
+  },
+  {
+    "name": "Work",
+    "url_env": "WORK_ICS_URL",
+    "minutes_before": 30,
+    "auto_alarm": true,
+    "sound": "bell"
+  }
+]
+```
+
+With this example, an event titled `Algorithms` in the Class calendar is
+displayed as `Algorithms`, but it uses that calendar's alarm rule: 45 minutes,
+automatic, and the `chime` sound. If the same event appears in more than one
+calendar, it is listed once and the first configured calendar's event type
+wins.
+
+The sync runs in the background every `calendar_refresh_minutes` (default 15).
+Parsed events are cached in `data/calendar_events.json`, so the clock keeps
+using the last successful download while offline.
+
+The secret URL is a credential. Do not commit it or put it in a backup. On the
+board, keep it in a root-only systemd environment file instead:
+
+```bash
+sudo install -d -m 755 /etc/systemd/system/oz64-clock.service.d
+sudo install -m 600 /dev/null /etc/oz64-clock.env
+sudoedit /etc/oz64-clock.env
+# Add one line per calendar env name used in settings:
+# CLASS_ICS_URL=https://calendar.google.com/...
+# WORK_ICS_URL=https://calendar.google.com/...
+sudo tee /etc/systemd/system/oz64-clock.service.d/calendar.conf >/dev/null <<'EOF'
+[Service]
+EnvironmentFile=/etc/oz64-clock.env
+EOF
+sudo systemctl daemon-reload
+sudo systemctl restart oz64-clock.service
+```
+
+The service runs as `debian` but systemd reads the environment file as root.
+The project directory and its backups then contain no calendar URL. If the URL
+is ever exposed, use Google Calendar's **Reset** button to invalidate it.
+
+The parser supports timed events and common recurring rules (daily, weekly,
+monthly, yearly; `COUNT`, `UNTIL`, `INTERVAL`, `BYDAY`, `BYMONTHDAY`,
+`BYMONTH`, `RDATE`, `EXDATE`, and moved `RECURRENCE-ID` instances). All-day
+events are ignored because they do not have a useful alarm time.
 
 Event alarms use the flashing screen, snooze, and dismiss controls. If more
 than one alarm is due, the earliest one rings first, and the ringing screen
@@ -112,7 +197,7 @@ PAM8403 stereo amplifier. Generated WAV files are stereo, so both speakers play
 together. See `hardware/speaker_wiring.svg` for the full wiring diagram.
 
 Built-in profiles are `beep`, `chime`, `pulse`, `rise`, `bell`, and `siren`.
-The Default Alarm and every event-type rule can choose one with a `sound` key.
+The Default Alarm and every calendar's alarm rule can choose one with a `sound` key.
 Rules without a `sound` use `beep`. The top-level `sound` boolean remains the
 master audio switch.
 
@@ -124,43 +209,28 @@ Settings live in `config/settings.json`:
 {
   "timezone": "America/New_York",
   "rotation": 270,
-  "default_alarm": {
-    "time": "07:30",
-    "enabled": false,
-    "sound": "beep"
-  },
-  "event_alarms": [
+  "calendars": [
     {
-      "name": "CLASS",
+      "name": "Class",
+      "url_env": "CLASS_ICS_URL",
       "minutes_before": 45,
       "auto_alarm": true,
       "sound": "chime"
     },
     {
-      "name": "LUNCH",
-      "minutes_before": 10,
-      "auto_alarm": false,
-      "sound": "pulse"
-    },
-    {
-      "name": "STUDY",
-      "minutes_before": 15,
-      "auto_alarm": false,
-      "sound": "beep"
-    },
-    {
-      "name": "PRACTICE",
+      "name": "Appointment",
+      "url_env": "APPOINTMENT_ICS_URL",
       "minutes_before": 30,
       "auto_alarm": true,
-      "sound": "rise"
-    },
-    {
-      "name": "DINNER",
-      "minutes_before": 10,
-      "auto_alarm": false,
       "sound": "bell"
     }
   ],
+  "calendar_refresh_minutes": 15,
+  "default_alarm": {
+    "time": "07:30",
+    "enabled": false,
+    "sound": "beep"
+  },
   "buttons": {
     "chip": "/dev/gpiochip1",
     "snooze": 11,
@@ -179,8 +249,9 @@ Settings live in `config/settings.json`:
 | --- | --- |
 | `timezone` | IANA timezone name. Use `"local"` to follow the board's system timezone. |
 | `rotation` | `90` or `270` for landscape. The current mounting uses `270`; switch to `90` to flip the picture 180°. `0` and `180` are portrait. |
+| `calendars` | List of calendar sources. Each entry needs `name`, exactly one of `url` or `url_env`, and optional `minutes_before` (0–720, default 15), `auto_alarm` (default `true`), and `sound` (default `beep`). The calendar name is used as the event type for alarm rules; events keep their real titles. |
+| `calendar_refresh_minutes` | Background refresh interval, 1–1440 minutes. Default 15. |
 | `default_alarm` | `{"time": "07:30", "enabled": false, "sound": "beep"}`. The manually edited daily alarm shown at the top of the selection screen. It is enabled automatically when its time is changed. |
-| `event_alarms` | List of `{"name": "CLASS", "minutes_before": 45, "auto_alarm": true, "sound": "chime"}` rules. Names are case-insensitive; `minutes_before` is 0–720 (default 15); `auto_alarm` defaults to `true`; `sound` defaults to `beep`. Only the first matching event of each day alarms automatically. |
 | `buttons.chip` | GPIO character device. The Oz64 header buttons are on `/dev/gpiochip1`. |
 | `buttons.snooze`, `toggle`, `schedule` | GPIO line numbers; each must be different. Defaults are 11, 12, and 22. `schedule` is the blue manual-selection button. The old `cancel` key is still accepted for compatibility. |
 | `buttons.debounce_ms` | Software debounce time; the default 60 ms is reliable for panel buttons. |
@@ -217,10 +288,11 @@ screens.
 Useful runtime options:
 
 ```bash
-python3 -m src.main --test-alarm    # ring the next event alarm immediately
-python3 -m src.main --no-buttons    # run the display without GPIO access
-python3 -m src.main --no-sound      # visual alarm only
-python3 -m src.main --debug         # verbose logs
+python3 -m src.main --test-alarm      # ring the next event alarm immediately
+python3 -m src.main --sync-calendar   # fetch and cache the calendars once
+python3 -m src.main --no-buttons      # run the display without GPIO access
+python3 -m src.main --no-sound        # visual alarm only
+python3 -m src.main --debug           # verbose logs
 ```
 
 Audio needs the `alsa-utils` package:

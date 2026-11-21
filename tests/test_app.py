@@ -39,15 +39,56 @@ from src.event_filter import auto_alarm_keys, event_alarm_is_enabled
 from src.events import Event
 from src.scheduler import ScheduledAlarm
 from src.settings import (
-    EventAlarmSetting,
-    Settings,
+    CalendarSetting,
     DefaultAlarmSetting,
+    Settings,
     load_settings,
     save_settings,
 )
 
 EST = timezone(timedelta(hours=-5), "EST")
 NOW = datetime(2026, 11, 13, 14, 5, 9, tzinfo=EST)
+
+CALENDARS = (
+    CalendarSetting("Class", minutes_before=45, sound="chime"),
+    CalendarSetting("Lunch", minutes_before=10, auto_alarm=False),
+    CalendarSetting("Study", minutes_before=15, auto_alarm=False),
+    CalendarSetting("Practice", minutes_before=30, sound="rise"),
+    CalendarSetting("Dinner", minutes_before=10, auto_alarm=False),
+)
+
+
+def sample_events(now=NOW):
+    events = []
+    for day_offset in (0, 1):
+        day = now.date() + timedelta(days=day_offset)
+        for name, kind, start_text, end_text in (
+            ("CLASS", "class", "10:10", "11:00"),
+            ("LUNCH", "lunch", "11:15", "12:00"),
+            ("CLASS", "class", "13:25", "14:15"),
+            ("STUDY", "study", "14:30", "16:00"),
+            ("PRACTICE", "practice", "16:15", "18:15"),
+            ("DINNER", "dinner", "18:30", "19:30"),
+        ):
+            start_hour, start_minute = map(int, start_text.split(":"))
+            end_hour, end_minute = map(int, end_text.split(":"))
+            events.append(
+                Event(
+                    name,
+                    datetime.combine(
+                        day,
+                        time(start_hour, start_minute),
+                        tzinfo=now.tzinfo,
+                    ),
+                    datetime.combine(
+                        day,
+                        time(end_hour, end_minute),
+                        tzinfo=now.tzinfo,
+                    ),
+                    event_type=kind,
+                )
+            )
+    return tuple(events)
 
 
 def count_color(app: ClockApp, color: int) -> int:
@@ -79,13 +120,14 @@ def box_has_color(
 
 
 class ClockAppTests(unittest.TestCase):
-    def make_app(self, settings=None, moment=None) -> ClockApp:
+    def make_app(self, settings=None, moment=None, events=None) -> ClockApp:
         if moment is None:
             moment = NOW
         return ClockApp(
             framebuffer=None,
             settings=settings or Settings(timezone="EST"),
             clock=FixedClock(moment),
+            events=events,
         )
 
     def test_renders_time_and_date(self):
@@ -142,7 +184,10 @@ class ClockAppTests(unittest.TestCase):
         self.assertNotIn("PRESS TO OPEN", texts)
 
     def test_main_screen_shows_only_the_next_event_alarm(self):
-        app = self.make_app()
+        app = self.make_app(
+            Settings(timezone="EST", calendars=CALENDARS),
+            events=sample_events(),
+        )
         app.handle_button(Button.SCHEDULE, NOW)
         app.handle_button(Button.SNOOZE, NOW)
         app.handle_button(Button.SNOOZE, NOW)
@@ -151,7 +196,7 @@ class ClockAppTests(unittest.TestCase):
         app.render(NOW)
 
         self.assertEqual(
-            app._text_cache["next_alarm_headline"][0], "14:30  STUDY"
+            app._text_cache["next_alarm_headline"][0], "14:15  STUDY"
         )
         self.assertEqual(
             app._text_cache["next_alarm_detail"][0], "FRI 14:30-16:00"
@@ -164,11 +209,11 @@ class ClockAppTests(unittest.TestCase):
     def test_main_screen_shows_the_automatic_event_alarm(self):
         settings = Settings(
             timezone="EST",
-            event_alarms=(
-                EventAlarmSetting("CLASS", minutes_before=45),
+            calendars=(
+                CalendarSetting("Class", minutes_before=45),
             ),
         )
-        app = self.make_app(settings)
+        app = self.make_app(settings, events=sample_events())
         app.render(NOW)
 
         self.assertEqual(
@@ -181,9 +226,9 @@ class ClockAppTests(unittest.TestCase):
     def test_next_alarm_uses_larger_text(self):
         settings = Settings(
             timezone="EST",
-            event_alarms=(EventAlarmSetting("CLASS", minutes_before=45),),
+            calendars=(CalendarSetting("Class", minutes_before=45),),
         )
-        app = self.make_app(settings)
+        app = self.make_app(settings, events=sample_events())
         app.render(NOW)
 
         self.assertEqual(app._text_cache["alarms_label"][1], 2)
@@ -225,9 +270,9 @@ class ClockAppTests(unittest.TestCase):
     def test_next_event_alarm_is_drawn_in_green(self):
         settings = Settings(
             timezone="EST",
-            event_alarms=(EventAlarmSetting("CLASS", minutes_before=45),),
+            calendars=(CalendarSetting("Class", minutes_before=45),),
         )
-        app = self.make_app(settings)
+        app = self.make_app(settings, events=sample_events())
         app.render()
         self.assertGreater(count_color(app, SCHEDULE_ALARM_ON), 0)
 
@@ -243,10 +288,11 @@ class ClockAppTests(unittest.TestCase):
             NOW + timedelta(hours=1),
             NOW + timedelta(hours=2),
             alarm_enabled=False,
+            event_type="class",
         )
         settings = Settings(
             timezone="EST",
-            event_alarms=(EventAlarmSetting("CLASS", minutes_before=45),),
+            calendars=(CalendarSetting("Class", minutes_before=45),),
         )
         app = ClockApp(
             settings=settings,
@@ -274,13 +320,15 @@ class ClockAppTests(unittest.TestCase):
 
 class ManualScheduleTests(unittest.TestCase):
     def make_schedule_app(
-        self, events=None, moment=None, event_alarms=()
+        self, events=None, moment=None, calendars=CALENDARS
     ) -> ClockApp:
         if moment is None:
             moment = NOW
+        if events is None:
+            events = sample_events(moment)
         settings = Settings(
             timezone="EST",
-            event_alarms=event_alarms,
+            calendars=calendars,
         )
         return ClockApp(
             settings=settings,
@@ -326,16 +374,19 @@ class ManualScheduleTests(unittest.TestCase):
                 "PAST",
                 NOW - timedelta(hours=3),
                 NOW - timedelta(hours=2),
+                event_type="class",
             ),
             Event(
                 "NEXT",
                 NOW + timedelta(hours=1),
                 NOW + timedelta(hours=2),
+                event_type="class",
             ),
             Event(
                 "BEYOND",
                 NOW + timedelta(hours=30),
                 NOW + timedelta(hours=31),
+                event_type="class",
             ),
         )
         app = self.make_schedule_app(events=events)
@@ -417,17 +468,13 @@ class ManualScheduleTests(unittest.TestCase):
         )
 
     def test_schedule_screen_marks_automatic_events_green(self):
-        app = self.make_schedule_app(
-            event_alarms=(EventAlarmSetting("CLASS", minutes_before=45),)
-        )
+        app = self.make_schedule_app()
         app.handle_button(Button.SCHEDULE, NOW)
         app.render(NOW)
         self.assertGreater(count_color(app, SCHEDULE_ALARM_ON), 0)
 
     def test_manual_toggle_can_suppress_an_automatic_event(self):
-        app = self.make_schedule_app(
-            event_alarms=(EventAlarmSetting("CLASS", minutes_before=45),)
-        )
+        app = self.make_schedule_app()
         app.handle_button(Button.SCHEDULE, NOW)
         automatic = auto_alarm_keys(app.events, app.settings)
         while True:
@@ -484,31 +531,6 @@ class ManualScheduleTests(unittest.TestCase):
         app.render(NOW + timedelta(seconds=26))
         self.assertEqual(app.mode, AppMode.NORMAL)
 
-    def test_example_calendar_rolls_forward_and_keeps_event_alarms(self):
-        app = self.make_schedule_app()
-        app.handle_button(Button.SCHEDULE, NOW)
-        while True:
-            index = app.schedule_index
-            if index > 0:
-                event = app._schedule_events[index - 1]
-                if (
-                    event.name == "CLASS"
-                    and event.start.date() > NOW.date()
-                ):
-                    break
-            app.handle_button(Button.SNOOZE, NOW)
-        app.handle_button(Button.TOGGLE, NOW)
-
-        next_day = datetime.combine(
-            NOW.date() + timedelta(days=1), datetime.min.time(), tzinfo=EST
-        ).replace(hour=0, minute=1)
-        app.handle_button(Button.SCHEDULE, next_day)
-
-        self.assertEqual(app.mode, AppMode.SCHEDULE)
-        self.assertEqual(app.events[0].start.date(), next_day.date())
-        self.assertEqual(app._schedule_events[0].name, "CLASS")
-        self.assertTrue(app._schedule_events[0].alarm_enabled)
-
     def test_schedule_always_lists_the_default_alarm(self):
         app = self.make_schedule_app(events=())
         app.handle_button(Button.SCHEDULE, NOW)
@@ -554,8 +576,8 @@ class ManualScheduleTests(unittest.TestCase):
 
 
 class AlarmModeTests(unittest.TestCase):
-    def make_app(self, *, moment=NOW, event_alarms=(), events=None):
-        settings = Settings(timezone="EST", event_alarms=event_alarms)
+    def make_app(self, *, moment=NOW, calendars=(), events=None):
+        settings = Settings(timezone="EST", calendars=calendars)
         controller = AlarmController(settings, now=moment)
         app = ClockApp(
             settings=settings,
@@ -582,9 +604,10 @@ class AlarmModeTests(unittest.TestCase):
             NOW + timedelta(hours=1),
             NOW + timedelta(hours=2),
             alarm_enabled=True,
+            event_type="class",
         )
         app, controller = self.make_app(
-            event_alarms=(EventAlarmSetting("CLASS", minutes_before=45),),
+            calendars=(CalendarSetting("Class", minutes_before=45),),
             events=(event,),
         )
         app.render(NOW)
@@ -646,10 +669,11 @@ class AlarmModeTests(unittest.TestCase):
             "CLASS",
             datetime(2026, 11, 14, 9, 0, tzinfo=EST),
             datetime(2026, 11, 14, 10, 0, tzinfo=EST),
+            event_type="class",
         )
         app, controller = self.make_app(
             moment=start,
-            event_alarms=(EventAlarmSetting("CLASS", minutes_before=45),),
+            calendars=(CalendarSetting("Class", minutes_before=45),),
             events=(event,),
         )
         app.handle_button(Button.TOGGLE, start)
@@ -662,6 +686,47 @@ class AlarmModeTests(unittest.TestCase):
         app.handle_button(Button.TOGGLE, app.clock.now())
         app.render(app.clock.now() + timedelta(minutes=1))
         self.assertEqual(controller.state, AlarmState.IDLE)
+
+
+class CalendarUpdateTests(unittest.TestCase):
+    def test_calendar_update_replaces_events_and_keeps_overrides(self):
+        class FakeSync:
+            def __init__(self, update):
+                self.update = update
+
+            def take_update(self):
+                current = self.update
+                self.update = None
+                return current
+
+        app = ClockApp(
+            settings=Settings(timezone="EST", calendars=CALENDARS),
+            clock=FixedClock(NOW),
+            events=sample_events(),
+        )
+        source = next(event for event in app.events if event.name == "CLASS")
+        update = (
+            source,
+            Event(
+                "STUDY",
+                source.start + timedelta(hours=2),
+                source.start + timedelta(hours=3),
+                event_type="study",
+            ),
+        )
+        app.events = tuple(
+            event.with_alarm(True) if event.key == source.key else event
+            for event in app.events
+        )
+        app.calendar_sync = FakeSync(update)
+
+        app.render(NOW)
+
+        self.assertEqual(
+            [event.name for event in app.events], ["CLASS", "STUDY"]
+        )
+        self.assertTrue(app.events[0].alarm_enabled)
+        self.assertEqual(app.events[1].event_type, "study")
 
 
 class ManualAlarmTests(unittest.TestCase):
@@ -797,6 +862,7 @@ class ManualAlarmTests(unittest.TestCase):
         app = ClockApp(
             settings=Settings(timezone="EST"),
             clock=FixedClock(NOW),
+            events=sample_events(),
         )
         app.handle_button(Button.SCHEDULE, NOW)
 
@@ -895,12 +961,13 @@ class AlarmScreenTests(unittest.TestCase):
         moment = datetime(2026, 11, 14, 8, 14, 59, tzinfo=EST)
         settings = Settings(
             timezone="EST",
-            event_alarms=(EventAlarmSetting("CLASS", minutes_before=45),),
+            calendars=(CalendarSetting("Class", minutes_before=45),),
         )
         event = Event(
             "CLASS",
             datetime(2026, 11, 14, 9, 0, tzinfo=EST),
             datetime(2026, 11, 14, 10, 0, tzinfo=EST),
+            event_type="class",
         )
         controller = AlarmController(settings, now=moment)
         app = ClockApp(

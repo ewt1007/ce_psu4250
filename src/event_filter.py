@@ -1,10 +1,8 @@
-"""Match calendar events to their configured alarm rules.
+"""Match calendar events to their calendar's alarm rule.
 
-The user configures a list of event types in ``settings.event_alarms``.  Each
-rule supplies a wake-up buffer and says whether that type may create the
-automatic alarm for a day.  Only the first matching event of a day is selected
-automatically; later events of the same or another type do not create a second
-automatic alarm.
+Every event comes from a configured calendar.  The calendar name is the event
+type, and that calendar supplies the wake-up buffer, automatic-alarm flag, and
+sound.  Only the first auto-alarm event of a day is selected automatically.
 """
 
 from __future__ import annotations
@@ -13,21 +11,19 @@ from datetime import date
 from typing import AbstractSet, Iterable, Optional
 
 from .events import Event
-from .settings import EventAlarmSetting, Settings
+from .settings import CalendarSetting, Settings
 
 
-def event_alarm_setting(
+def calendar_alarm_setting(
     settings: Settings, event: Event
-) -> Optional[EventAlarmSetting]:
-    """Return the configured rule for ``event``, matching the name exactly.
-
-    Event type matching is case-insensitive, so ``"Class"`` in the calendar
-    matches a ``"CLASS"`` rule.
-    """
-    name = event.name.strip().upper()
-    for rule in settings.event_alarms:
-        if rule.name.strip().upper() == name:
-            return rule
+) -> Optional[CalendarSetting]:
+    """Return the configured calendar rule for ``event``."""
+    name = (event.event_type or "").strip().lower()
+    if not name:
+        return None
+    for calendar in settings.calendars:
+        if calendar.event_type == name:
+            return calendar
     return None
 
 
@@ -36,12 +32,12 @@ def auto_alarm_keys(
 ) -> set[str]:
     """Return the event keys that own an automatic alarm for their day.
 
-    The earliest event of each calendar day whose type has ``auto_alarm=True``
-    wins.  Ties are broken by end time and then name so the choice is stable.
+    The earliest event of each calendar day whose calendar has
+    ``auto_alarm=True`` wins.  Ties are broken by end time and then name.
     """
     first_by_day: dict[date, Event] = {}
     for event in events:
-        rule = event_alarm_setting(settings, event)
+        rule = calendar_alarm_setting(settings, event)
         if rule is None or not rule.auto_alarm:
             continue
 

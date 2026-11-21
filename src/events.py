@@ -1,9 +1,13 @@
-"""Calendar events and the next-24-hours window used by schedule mode."""
+"""Calendar events and the next-24-hours window used by schedule mode.
+
+Every event is produced by a configured calendar and carries that calendar's
+name in :attr:`Event.event_type`.
+"""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from datetime import datetime, time, timedelta
+from datetime import datetime, timedelta
 from typing import Iterable, Optional
 
 
@@ -14,57 +18,28 @@ class Event:
     ``alarm_enabled`` is a three-state value: ``None`` means "use the event
     type's automatic rule", ``True`` forces an alarm for this event, and
     ``False`` suppresses an alarm that would otherwise be automatic.
+
+    ``event_type`` is the configured calendar type used for alarm rules (for
+    example ``CLASS``).  The displayed event keeps its real title in ``name``.
     """
 
     name: str
     start: datetime
     end: datetime
     alarm_enabled: Optional[bool] = None
+    event_type: Optional[str] = None
 
     @property
     def key(self) -> str:
         """A stable identity for replacing this event in a list."""
-        return f"{self.start.isoformat()}|{self.end.isoformat()}|{self.name}"
+        kind = self.event_type or ""
+        return (
+            f"{self.start.isoformat()}|{self.end.isoformat()}|"
+            f"{kind}|{self.name}"
+        )
 
     def with_alarm(self, enabled: Optional[bool]) -> "Event":
         return replace(self, alarm_enabled=enabled)
-
-
-# The example calendar is a repeating weekday-style schedule.  It is used until
-# Google Calendar synchronization supplies real events.
-EXAMPLE_EVENTS = (
-    ("CLASS", "10:10", "11:00"),
-    ("LUNCH", "11:15", "12:00"),
-    ("CLASS", "13:25", "14:15"),
-    ("STUDY", "14:30", "16:00"),
-    ("PRACTICE", "16:15", "18:15"),
-    ("DINNER", "18:30", "19:30")
-)
-
-
-def _parse_example_time(value: str) -> time:
-    hour, minute = value.split(":")
-    return time(int(hour), int(minute))
-
-
-def example_events(now: datetime) -> tuple[Event, ...]:
-    """Build today's and tomorrow's example events for the given moment.
-
-    Two days are generated so the next-24-hours window is never empty just
-    because the clock is running late in the day.
-    """
-    events: list[Event] = []
-    for day_offset in (0, 1):
-        day = now.date() + timedelta(days=day_offset)
-        for name, start_text, end_text in EXAMPLE_EVENTS:
-            start = datetime.combine(
-                day, _parse_example_time(start_text), tzinfo=now.tzinfo
-            )
-            end = datetime.combine(
-                day, _parse_example_time(end_text), tzinfo=now.tzinfo
-            )
-            events.append(Event(name=name, start=start, end=end))
-    return tuple(events)
 
 
 def events_in_window(

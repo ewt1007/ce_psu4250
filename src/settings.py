@@ -17,6 +17,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CONFIG_PATH = REPO_ROOT / "config" / "settings.json"
 
 _TIME_PATTERN = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
+_ENV_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
 class SettingsError(ValueError):
@@ -33,19 +34,31 @@ class DefaultAlarmSetting:
 
 
 @dataclass(frozen=True)
-class EventAlarmSetting:
-    """Per-event-type alarm rule.
+class CalendarSetting:
+    """One read-only calendar source and its alarm rule.
 
-    ``minutes_before`` is the wake-up buffer before the event start.  An
-    ``auto_alarm`` rule is eligible to create the first automatic alarm of the
-    day; a rule with ``auto_alarm=False`` only supplies the buffer when the
-    event is switched on manually.
+    The calendar name is also the event type used for alarm-rule matching.
+    Each event keeps its real title for display.  ``url`` is convenient for
+    local development; ``url_env`` keeps a secret feed address out of config.
     """
 
-    name: str
+    name: str = ""
+    url: Optional[str] = None
+    url_env: Optional[str] = None
     minutes_before: int = 15
     auto_alarm: bool = True
     sound: str = "beep"
+
+    @property
+    def event_type(self) -> Optional[str]:
+        return self.name.strip().lower() or None
+
+    def resolved_url(self) -> Optional[str]:
+        if self.url:
+            return self.url
+        if self.url_env:
+            return os.environ.get(self.url_env)
+        return None
 
 
 @dataclass(frozen=True)
@@ -75,10 +88,11 @@ class ButtonSettings:
 class Settings:
     timezone: str = "America/New_York"
     rotation: int = 90
+    calendars: tuple[CalendarSetting, ...] = ()
+    calendar_refresh_minutes: int = 15
     default_alarm: DefaultAlarmSetting = field(
         default_factory=DefaultAlarmSetting
     )
-    event_alarms: tuple[EventAlarmSetting, ...] = ()
     buttons: ButtonSettings = field(default_factory=ButtonSettings)
     snooze_minutes: int = 9
     summary_seconds: int = 10
@@ -122,73 +136,109 @@ def _parse_default_alarm(value: Any) -> DefaultAlarmSetting:
     )
 
 
-def _parse_event_alarms(value: Any) -> tuple[EventAlarmSetting, ...]:
-    """Parse the per-event-type alarm rules.
-
-    The list is the user's set of valid event types.  Names are matched
-    case-insensitively and stored in uppercase so the display and the
-    scheduler agree.
-    """
+def _parse_calendars(value: Any) -> tuple[CalendarSetting, ...]:
     if value is None:
         return ()
     if not isinstance(value, list):
-        raise SettingsError("'event_alarms' must be a list")
+        raise SettingsError("'calendars' must be a list")
 
-    rules: list[EventAlarmSetting] = []
-    seen: set[str] = set()
+    sources: list[CalendarSetting] = []
+    seen_names: set[str] = set()
+    seen_urls: set[str] = set()
+    seen_envs: set[str] = set()
     for item in value:
         if not isinstance(item, dict):
-            raise SettingsError("Each 'event_alarms' entry must be an object")
+            raise SettingsError("Each 'calendars' entry must be an object")
 
-        name = item.get("name")
+        name = item.get("name", "")
         if not isinstance(name, str) or not name.strip():
-            raise SettingsError("Each event alarm needs a non-empty 'name'")
-        normalized = name.strip().upper()
-        if normalized in seen:
+            raise SettingsError("Each calendar needs a non-empty 'name'")
+        name = name.strip()
+        normalized_name = name.lower()
+        if normalized_name in seen_names:
             raise SettingsError(
-                f"Event alarm type '{normalized}' is listed more than once"
+                f"Calendar name '{name}' is listed more than once"
+            )
+        seen_names.add(normalized_name)
+
+        url = item.get("url")
+        url_env = item.get("url_env")
+        if url is not None and url_env is not None:
+            raise SettingsError(
+                f"Calendar '{name}' must use either url or url_env, not both"
+            )
+        if url is None and url_env is None:
+            raise SettingsError(
+                f"Calendar '{name}' needs a url or url_env value"
             )
 
-        minutes_before = item.get("minutes_before", EventAlarmSetting.minutes_before)
-        if not isinstance(minutes_before, int) or isinstance(minutes_before, bool):
+        if url is not None:
+            if not isinstance(url, str) or not url.startswith(
+                ("http://", "https://")
+            ):
+                raise SettingsError(
+                    f"Calendar '{name}' url must be an http(s) URL"
+                )
+            if url in seen_urls:
+                raise SettingsError(
+                    f"Calendar '{name}' duplicates another calendar URL"
+                )
+            seen_urls.add(url)
+        else:
+            if not isinstance(url_env, str) or not _ENV_PATTERN.fullmatch(
+                url_env
+            ):
+                raise SettingsError(
+                    f"Calendar '{name}' url_env must be an env variable name"
+                )
+            if url_env in seen_envs:
+                raise SettingsError(
+                    f"Calendar '{name}' duplicates another calendar env name"
+                )
+            seen_envs.add(url_env)
+
+        minutes_before = item.get("minutes_before", 15)
+        if not isinstance(minutes_before, int) or isinstance(
+            minutes_before, bool
+        ):
             raise SettingsError(
-                f"Event alarm '{normalized}' minutes_before must be an integer"
+                f"Calendar '{name}' minutes_before must be an integer"
             )
         if not 0 <= minutes_before <= 720:
             raise SettingsError(
-                f"Event alarm '{normalized}' minutes_before must be between 0 and 720"
+                f"Calendar '{name}' minutes_before must be between 0 and 720"
             )
 
-        auto_alarm = item.get("auto_alarm", EventAlarmSetting.auto_alarm)
+        auto_alarm = item.get("auto_alarm", True)
         if not isinstance(auto_alarm, bool):
             raise SettingsError(
-                f"Event alarm '{normalized}' auto_alarm must be true or false"
+                f"Calendar '{name}' auto_alarm must be true or false"
             )
 
-        sound = item.get("sound", EventAlarmSetting.sound)
+        sound = item.get("sound", "beep")
         if not isinstance(sound, str):
             raise SettingsError(
-                f"Event alarm '{normalized}' sound must be one of: "
+                f"Calendar '{name}' sound must be one of: "
                 + ", ".join(ALARM_SOUND_NAMES)
             )
         sound = sound.strip().lower()
         if sound not in ALARM_SOUND_NAMES:
             raise SettingsError(
-                f"Event alarm '{normalized}' sound must be one of: "
+                f"Calendar '{name}' sound must be one of: "
                 + ", ".join(ALARM_SOUND_NAMES)
             )
 
-        rules.append(
-            EventAlarmSetting(
-                name=normalized,
+        sources.append(
+            CalendarSetting(
+                name=name,
+                url=url,
+                url_env=url_env,
                 minutes_before=minutes_before,
                 auto_alarm=auto_alarm,
                 sound=sound,
             )
         )
-        seen.add(normalized)
-
-    return tuple(rules)
+    return tuple(sources)
 
 
 def _parse_buttons(value: Any) -> ButtonSettings:
@@ -271,6 +321,18 @@ def load_settings(path: Optional[str | Path] = None) -> Settings:
     if rotation not in (0, 90, 180, 270):
         raise SettingsError("'rotation' must be 0, 90, 180, or 270")
 
+    calendar_refresh_minutes = raw.get(
+        "calendar_refresh_minutes", Settings.calendar_refresh_minutes
+    )
+    if not isinstance(calendar_refresh_minutes, int) or isinstance(
+        calendar_refresh_minutes, bool
+    ):
+        raise SettingsError("'calendar_refresh_minutes' must be an integer")
+    if not 1 <= calendar_refresh_minutes <= 1440:
+        raise SettingsError(
+            "'calendar_refresh_minutes' must be between 1 and 1440"
+        )
+
     snooze_minutes = raw.get("snooze_minutes", Settings.snooze_minutes)
     if not isinstance(snooze_minutes, int) or isinstance(snooze_minutes, bool):
         raise SettingsError("'snooze_minutes' must be an integer")
@@ -290,10 +352,11 @@ def load_settings(path: Optional[str | Path] = None) -> Settings:
     return Settings(
         timezone=timezone,
         rotation=rotation,
+        calendars=_parse_calendars(raw.get("calendars")),
+        calendar_refresh_minutes=calendar_refresh_minutes,
         default_alarm=_parse_default_alarm(
             raw.get("default_alarm", raw.get("standard_alarm"))
         ),
-        event_alarms=_parse_event_alarms(raw.get("event_alarms")),
         buttons=_parse_buttons(raw.get("buttons")),
         snooze_minutes=snooze_minutes,
         summary_seconds=summary_seconds,
@@ -306,20 +369,31 @@ def settings_payload(settings: Settings) -> dict[str, Any]:
     return {
         "timezone": settings.timezone,
         "rotation": settings.rotation,
+        "calendars": [
+            {
+                "name": source.name,
+                **(
+                    {"url": source.url}
+                    if source.url
+                    else {}
+                ),
+                **(
+                    {"url_env": source.url_env}
+                    if source.url_env
+                    else {}
+                ),
+                "minutes_before": source.minutes_before,
+                "auto_alarm": source.auto_alarm,
+                "sound": source.sound,
+            }
+            for source in settings.calendars
+        ],
+        "calendar_refresh_minutes": settings.calendar_refresh_minutes,
         "default_alarm": {
             "time": settings.default_alarm.at.strftime("%H:%M"),
             "enabled": settings.default_alarm.enabled,
             "sound": settings.default_alarm.sound,
         },
-        "event_alarms": [
-            {
-                "name": rule.name,
-                "minutes_before": rule.minutes_before,
-                "auto_alarm": rule.auto_alarm,
-                "sound": rule.sound,
-            }
-            for rule in settings.event_alarms
-        ],
         "buttons": {
             "chip": settings.buttons.chip,
             "snooze": settings.buttons.snooze,

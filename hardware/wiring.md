@@ -178,3 +178,9 @@ diagram is in `hardware/speaker_wiring.svg`.
 The clock still rings visually if `aplay`, the sound card, or the amplifier is
 missing. In that case the alarm screen flashes as usual and the log records a
 warning instead of failing.
+
+| Wire | 3.5 mm TRS contact | Signal | PAM8403 connection |
+| --- | --- | --- | --- |
+| Red | Tip | Left channel | L input |
+| White | Ring | Right channel | R input |
+| Black	| Sleeve | Ground | GND input |

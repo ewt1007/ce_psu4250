@@ -8,8 +8,8 @@ from typing import Iterable, Optional
 
 from .event_filter import (
     auto_alarm_keys,
+    calendar_alarm_setting,
     event_alarm_is_enabled,
-    event_alarm_setting,
 )
 from .events import Event, events_in_window
 from .settings import Settings
@@ -87,9 +87,11 @@ def scheduled_event_alarms(
         if not event_alarm_is_enabled(event, automatic_keys):
             continue
 
-        rule = event_alarm_setting(settings, event)
-        minutes_before = rule.minutes_before if rule is not None else 0
-        at = event_alarm_time(event, minutes_before)
+        rule = calendar_alarm_setting(settings, event)
+        if rule is None:
+            continue
+
+        at = event_alarm_time(event, rule.minutes_before)
         if future_only and at <= now:
             continue
 
@@ -98,7 +100,7 @@ def scheduled_event_alarms(
             ScheduledAlarm(
                 at=at,
                 label=label,
-                sound=rule.sound if rule is not None else "beep",
+                sound=rule.sound,
                 event_key=event.key,
                 event_start=event.start,
                 event_end=event.end,

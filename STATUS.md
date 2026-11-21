@@ -299,3 +299,47 @@ Here's some images and a video of the Manual Schedule Mode in action.
   selection, keyboard-free editor hints, and settings validation. 166 tests
   pass locally.
 
+## Week 16
+
+### Google Calendar synchronization
+
+- Added read-only Google Calendar sync through the calendar's secret iCal
+  address, avoiding OAuth and third-party packages on the board.
+- Added multiple calendar sources. Each calendar's name is used as the
+  event type for alarm rules while preserving the event's real title from the
+  calendar. Duplicate events across calendars are listed once, with the first
+  configured calendar winning.
+- Calendar refreshes run in a background thread every 15 minutes by default.
+  The last successful result is cached in `data/calendar_events.json` for
+  offline operation.
+- Added `calendar_url` and `calendar_refresh_minutes` settings plus
+  `--sync-calendar` and `--no-calendar` command-line options.
+- Implemented an iCalendar parser for timed events, UTC/TZID timestamps,
+  daily/weekly/monthly/yearly recurrences, `COUNT`, `UNTIL`, `INTERVAL`,
+  `BYDAY`, `BYMONTHDAY`, `BYMONTH`, `RDATE`, `EXDATE`, and moved
+  `RECURRENCE-ID` instances. All-day events are ignored.
+- Calendar updates replace example events while preserving manual per-event
+  alarm overrides. Sync failures keep the cached calendar and log without
+  exposing the secret URL.
+- The secret feed URL is stored in `/etc/oz64-clock.env` with mode `600`,
+  loaded through a systemd drop-in rather than the tracked project config.
+- Added parser, recurrence, cache, multi-calendar merge, duplicate handling,
+  background-sync, settings, and app-update tests. 188 tests pass locally.
+
+## Week 17
+
+### Calendar-owned alarm settings
+
+- Moved `minutes_before`, `auto_alarm`, and `sound` directly onto each entry in
+  `calendars`, so every synchronized calendar is paired with its own event
+  alarm rule. The calendar name remains the event type used for matching.
+- Removed the separate `event_alarms` list, `calendar_url` shortcut, example
+  calendar, and `--no-calendar` option. Events are only created from configured
+  calendars, and an event that has no matching calendar is ignored.
+- Calendar updates now require each cached event to carry its calendar type.
+  Duplicate events across calendars still keep the first configured calendar's
+  type.
+- Added validation that calendar names are unique regardless of case.
+- Updated the settings, filter, scheduler, app, calendar-sync, and documentation
+  tests for the calendar-owned schema. 182 tests pass locally.
+
