@@ -11,6 +11,11 @@ time in the display's uppercase font, for example
 `FRIDAY, NOVEMBER 13, 2026`.
 The lower area shows a large `Next Alarm` panel with the alarm time, the event
 name, and the event time, for example `09:25 CLASS` over `SAT 10:10-11:00`.
+Event names that do not fit are cut at the last whole character that fits and
+end with a period, such as `ROBOTICS FOR EVE.`; the alarm time stays fixed on
+the left. The same cut-and-period rule is used in the schedule list, ringing
+screen, and post-dismiss summary. The font includes `&` for calendar titles
+that use it.
 There is no separate repeating alarm; every alarm comes from the calendar.
 Pressing the green button hides the alarm panel and centers the date and time.
 Text uses a built-in 5x7 bitmap font, which stays legible when scaled up for
@@ -33,7 +38,7 @@ Three panel-mount buttons connect directly to the Oz64 header:
 | --- | ---: | --- | --- |
 | Red — Snooze | 11 | `gpiochip1` line 11 | While ringing, silences the alarm for `snooze_minutes`; otherwise opens the Default Alarm editor |
 | Green — Alarm Mode | 13 | `gpiochip1` line 12 | Turns alarm mode off or on; dismisses a ringing alarm |
-| Blue — Schedule | 15 | `gpiochip1` line 22 | Opens the manual alarm-selection screen |
+| Blue — Schedule | 15 | `gpiochip1` line 22 | Dismisses a ringing alarm; otherwise opens the manual alarm-selection screen |
 
 The buttons are active-low with external 10 kΩ pull-ups to +3V3. The complete
 pin table, wiring diagram, optional 100 nF noise capacitors, and a standalone
@@ -43,8 +48,8 @@ When an alarm fires, the whole screen changes to a flashing deep-red alarm
 display with the time, the alarm label, and the button prompts. The generated
 two-beep tone loops through `aplay` until a button is pressed. Snoozing shows a
 short confirmation and puts `SNOOZED HH:MM` in the next-alarm panel. Dismissing
-(green while ringing) replaces the clock for `summary_seconds` with a greeting,
-the date, and today's event list, then returns to the normal clock.
+(green or blue while ringing) replaces the clock for `summary_seconds` with a
+greeting, the date, and today's event list, then returns to the normal clock.
 
 On the main clock screen, the green button is a master alarm-mode switch.
 Turning alarm mode off stops any ringing or snoozed alarm, removes the bottom

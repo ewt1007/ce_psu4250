@@ -29,7 +29,7 @@ from .display import (
 )
 from .event_filter import auto_alarm_keys, event_alarm_is_enabled
 from .events import Event, events_in_window, find_event
-from .font import GLYPH_HEIGHT, text_width
+from .font import GLYPH_HEIGHT, text_width, truncate_text
 from .scheduler import scheduled_default_alarm, scheduled_event_alarms
 from .settings import Settings, DefaultAlarmSetting, save_settings
 
@@ -136,6 +136,8 @@ class NextAlarmDisplay:
     headline_color: int
     detail: str = ""
     detail_color: int = TIME_COLOR
+    time_text: str = ""
+    name_text: str = ""
 
 
 class AppMode(str, Enum):
@@ -696,6 +698,7 @@ class ClockApp:
                 f"SNOOZED {format_clock_time(self.alarm.snooze_until)}",
                 ALARM_COLOR,
                 detail,
+                time_text=f"SNOOZED {format_clock_time(self.alarm.snooze_until)}",
             )
 
         alarms = list(
@@ -720,10 +723,13 @@ class ClockApp:
                 f"{next_alarm.event_end:%H:%M}"
             ).upper()
         label = "DEFAULT" if next_alarm.is_default else next_alarm.label
+        time_text = format_clock_time(next_alarm.at)
         return NextAlarmDisplay(
-            f"{format_clock_time(next_alarm.at)}  {label}",
+            f"{time_text}  {label}",
             SCHEDULE_ALARM_ON,
             detail,
+            time_text=time_text,
+            name_text=label,
         )
 
     def _draw_next_alarm(self, moment: datetime) -> None:
@@ -749,6 +755,8 @@ class ClockApp:
             )
             self._hide_cached_text("next_alarm_headline")
             self._hide_cached_text("next_alarm_detail")
+            self._hide_cached_text("next_alarm_time")
+            self._hide_cached_text("next_alarm_name")
             return
 
         self._hide_cached_text("alarms_empty")
@@ -759,14 +767,51 @@ class ClockApp:
             and text_width(display.headline, headline_scale) > max_width
         ):
             headline_scale -= 1
-        self._draw_cached_text(
-            "next_alarm_headline",
-            display.headline,
-            NEXT_ALARM_HEADLINE_Y,
-            headline_scale,
-            display.headline_color,
-            center_x=panel_center,
-        )
+
+        if (
+            text_width(display.headline, headline_scale) <= max_width
+            or not display.name_text
+        ):
+            self._hide_cached_text("next_alarm_time")
+            self._hide_cached_text("next_alarm_name")
+            self._draw_cached_text(
+                "next_alarm_headline",
+                display.headline,
+                NEXT_ALARM_HEADLINE_Y,
+                headline_scale,
+                display.headline_color,
+                center_x=panel_center,
+            )
+        else:
+            self._hide_cached_text("next_alarm_headline")
+            split_scale = 3
+            left = ALARMS_PANEL_X + 20
+            right = ALARMS_PANEL_X + ALARMS_PANEL_WIDTH - 20
+            self._draw_cached_text(
+                "next_alarm_time",
+                display.time_text,
+                NEXT_ALARM_HEADLINE_Y,
+                split_scale,
+                display.headline_color,
+                align="left",
+                margin=left,
+            )
+            name_x = (
+                left + text_width(display.time_text, split_scale) + 18
+            )
+            self._draw_cached_text(
+                "next_alarm_name",
+                truncate_text(
+                    display.name_text,
+                    max(1, right - name_x),
+                    split_scale,
+                ),
+                NEXT_ALARM_HEADLINE_Y,
+                split_scale,
+                display.headline_color,
+                align="left",
+                margin=name_x,
+            )
 
         if display.detail:
             detail_scale = 3
@@ -852,7 +897,7 @@ class ClockApp:
         label = active.label if active is not None else "EVENT ALARM"
         self._draw_cached_text(
             "ring_label",
-            label[:18],
+            truncate_text(label, width - 40, 3),
             226,
             3,
             ALARM_TEXT,
@@ -887,10 +932,10 @@ class ClockApp:
         )
         self._draw_cached_text(
             "ring_dismiss",
-            "DISMISS: GREEN",
+            "DISMISS: GREEN OR BLUE",
             296,
             2,
-            BUTTON_GREEN,
+            ALARM_TEXT,
             center_x=width // 2,
             background=ALARM_BAND,
         )
@@ -950,7 +995,7 @@ class ClockApp:
                 y = 134 + index * 36
                 self._draw_cached_text(
                     f"summary_event_name_{index}",
-                    event.name[:9],
+                    truncate_text(event.name, 224, 2),
                     y,
                     2,
                     SUMMARY_TEXT,
@@ -1011,7 +1056,7 @@ class ClockApp:
         self,
         slot: int,
         time_text: str,
-        name_text: str,
+        display_name: str,
         selected: bool,
         alarm_on: bool,
     ) -> None:
@@ -1042,7 +1087,7 @@ class ClockApp:
         self.canvas.draw_text(
             name_x,
             y + 10,
-            name_text,
+            display_name,
             2,
             event_color,
         )
@@ -1051,7 +1096,7 @@ class ClockApp:
             arrow_y = y + (
                 row_height - GLYPH_HEIGHT * SCHEDULE_ARROW_SCALE
             ) // 2
-            arrow_x = name_x + text_width(name_text, 2) + 8
+            arrow_x = name_x + text_width(display_name, 2) + 8
             self.canvas.draw_text(
                 arrow_x,
                 arrow_y,
@@ -1076,7 +1121,7 @@ class ClockApp:
                 (
                     (event.key, event_alarm_is_enabled(event, automatic)),
                     f"{event.start:%a %H:%M}-{event.end:%H:%M}",
-                    event.name.upper()[:19],
+                    event.name.upper(),
                     event_alarm_is_enabled(event, automatic),
                 )
             )
@@ -1087,18 +1132,41 @@ class ClockApp:
                 continue
             key, time_text, name_text, alarm_on = rows[slot]
             selected = slot == self.schedule_index
+            name_x = (
+                SCHEDULE_TIME_X
+                + text_width(time_text, 2)
+                + SCHEDULE_NAME_GAP
+            )
+            arrow_width = (
+                text_width(SCHEDULE_ARROW, SCHEDULE_ARROW_SCALE) + 8
+                if selected
+                else 0
+            )
+            name_width = max(
+                1,
+                SCHEDULE_ROW_X
+                + SCHEDULE_ROW_WIDTH
+                - 12
+                - name_x
+                - arrow_width,
+            )
+            display_name = truncate_text(name_text, name_width, 2)
             signature = (
                 key,
                 alarm_on,
                 selected,
                 moment.date(),
                 time_text,
-                name_text,
+                display_name,
             )
             if self._schedule_row_signatures.get(slot) == signature:
                 continue
             self._draw_schedule_row(
-                slot, time_text, name_text, selected, alarm_on
+                slot,
+                time_text,
+                display_name,
+                selected,
+                alarm_on,
             )
             self._schedule_row_signatures[slot] = signature
 
@@ -1283,6 +1351,7 @@ class ClockApp:
         if now is None:
             now = self.clock.now()
         self._advance_mode(now)
+        LOG.info("Button pressed: %s", button.name)
 
         if self.mode == AppMode.RINGING:
             if button == Button.SNOOZE and self.alarm is not None:
@@ -1294,10 +1363,12 @@ class ClockApp:
                         else "SNOOZED"
                     )
                     self._show_message(text, now, 3)
-            elif button == Button.TOGGLE and self.alarm is not None:
+            elif (
+                button in (Button.TOGGLE, Button.SCHEDULE)
+                and self.alarm is not None
+            ):
                 self.alarm.dismiss(now)
                 self._show_summary(now)
-            # Blue is deliberately ignored while the alarm is sounding.
             return
 
         if self.mode == AppMode.SCHEDULE:

@@ -5,28 +5,28 @@
     {
       "name": "Class",
       "url_env": "CLASS_ICS_URL",
-      "minutes_before": 45,
+      "minutes_before": 60,
       "auto_alarm": true,
       "sound": "chime"
     },
     {
       "name": "Appointment",
       "url_env": "APPOINTMENT_ICS_URL",
-      "minutes_before": 30,
+      "minutes_before": 60,
       "auto_alarm": true,
       "sound": "bell"
     },
     {
       "name": "Army",
       "url_env": "ARMY_ICS_URL",
-      "minutes_before": 30,
+      "minutes_before": 75,
       "auto_alarm": true,
       "sound": "siren"
     },
     {
       "name": "Study",
       "url_env": "STUDY_ICS_URL",
-      "minutes_before": 15,
+      "minutes_before": 0,
       "auto_alarm": false,
       "sound": "beep"
     }

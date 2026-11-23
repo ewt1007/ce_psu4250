@@ -13,7 +13,13 @@ from src.display import (
     rgb565,
     swap_red_blue,
 )
-from src.font import GLYPH_HEIGHT, GLYPH_WIDTH, glyph, text_width
+from src.font import (
+    GLYPH_HEIGHT,
+    GLYPH_WIDTH,
+    glyph,
+    text_width,
+    truncate_text,
+)
 
 BLACK = rgb565(0, 0, 0)
 WHITE = rgb565(255, 255, 255)
@@ -73,10 +79,25 @@ class CanvasTests(unittest.TestCase):
     def test_detailed_font_has_five_by_seven_glyphs(self):
         self.assertEqual(GLYPH_WIDTH, 5)
         self.assertEqual(GLYPH_HEIGHT, 7)
-        for character in ("A", "M", "Z", "0", "9", ":"):
+        for character in ("A", "M", "Z", "0", "9", ":", "&"):
             rows = glyph(character)
             self.assertEqual(len(rows), 7)
             self.assertTrue(all(len(row) == 5 for row in rows))
+        self.assertNotEqual(glyph("&"), glyph("?"))
+
+    def test_truncate_text_fits_and_ends_with_a_period(self):
+        text = "ROBOTICS FOR EVERYONE"
+        truncated = truncate_text(text, 210, 2)
+        self.assertEqual(truncated, "ROBOTICS FOR EVE.")
+        self.assertLessEqual(text_width(truncated, 2), 210)
+
+    def test_truncate_text_leaves_short_text_unchanged(self):
+        self.assertEqual(truncate_text("CLASS", 200, 2), "CLASS")
+
+    def test_truncate_text_removes_a_space_before_the_period(self):
+        truncated = truncate_text("ROBOTICS FOR EVERYONE", 190, 2)
+        self.assertFalse(truncated[:-1].endswith(" "))
+        self.assertTrue(truncated.endswith("."))
 
     def test_centered_text_stays_inside_canvas(self):
         canvas = Canvas(100, 20, BLACK)

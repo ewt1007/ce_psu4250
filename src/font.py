@@ -426,6 +426,15 @@ GLYPHS = {
         "01011",
         "10011",
     ),
+    "&": (
+        "01100",
+        "10010",
+        "10010",
+        "01100",
+        "10101",
+        "10010",
+        "01101",
+    ),
     "<": (
         "00001",
         "00010",
@@ -457,3 +466,20 @@ def text_width(text: str, scale: int = 1) -> int:
     if not text:
         return 0
     return (len(text) * (GLYPH_WIDTH + GLYPH_SPACING) - GLYPH_SPACING) * scale
+
+
+def truncate_text(text: str, max_width: int, scale: int = 1) -> str:
+    """Cut ``text`` to fit, ending the visible part with a period."""
+    if text_width(text, scale) <= max_width:
+        return text
+
+    suffix = "."
+    suffix_width = text_width(suffix, scale)
+    if suffix_width > max_width:
+        return ""
+
+    available = max_width - suffix_width
+    character_step = (GLYPH_WIDTH + GLYPH_SPACING) * scale
+    count = available // character_step
+    count = max(0, min(len(text), count))
+    return text[:count].rstrip() + suffix

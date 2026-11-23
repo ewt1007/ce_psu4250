@@ -120,7 +120,7 @@ Button colour convention:
 | --- | --- | --- |
 | Red | Snooze / Default Alarm | While ringing, silences the alarm for `snooze_minutes` (default 9); otherwise opens the Default Alarm editor |
 | Green | Alarm Mode | Turns alarm mode off or on; off hides the alarm panel and centers the clock; dismisses while ringing |
-| Blue | Schedule | Opens the manual alarm-selection list; press again or wait 15 s to exit |
+| Blue | Schedule | Opens the manual alarm-selection list; dismisses a ringing alarm |
 
 Do **not** use pins 19, 21, 23, 24, or 26: they carry the display's SPI3 bus and
 control lines. Do not use pin 21 (XGPIOB[15]) for a button even though the
@@ -178,6 +178,36 @@ diagram is in `hardware/speaker_wiring.svg`.
 The clock still rings visually if `aplay`, the sound card, or the amplifier is
 missing. In that case the alarm screen flashes as usual and the log records a
 warning instead of failing.
+
+### Check the stereo channels
+
+The generated alarm WAV is stereo with the same tone on both channels, and the
+ALSA mixer exposes two DAC channels. If only one speaker plays, check the
+hardware path:
+
+```bash
+amixer -c cv182xadac contents      # both DAC values should be non-zero and off mute
+speaker-test -D plughw:CARD=cv182xadac,DEV=0 -c 2 -t sine -l 1
+```
+
+`speaker-test` names the channel before each tone. If the left channel is
+silent in the test:
+
+1. Confirm the 3.5 mm plug is fully seated and is a stereo TRS plug; Tip is
+   left, Ring is right, and Sleeve is ground.
+2. Swap the two plugs at the PAM8403 inputs. If the silence moves to the other
+   speaker, the fault is in the source jack or cable. If it stays on the same
+   amplifier output, inspect that amplifier channel and its speaker wiring.
+3. Verify each speaker is connected only across its own output pair (`L+`/`L−`
+   or `R+`/`R−`) and that both channels share the amplifier ground with the
+   Oz64.
+
+If a left-only test is heard from the right speaker, the L/R feed is crossed;
+check the Tip/Ring wires at the PAM8403 inputs. If a right-only test is then
+silent, the left amplifier channel or left speaker is also open. Swap the
+speakers at the amplifier outputs to tell those two apart: a working left
+speaker on the right output means the left amplifier channel is faulty, while
+a still-silent left speaker means the speaker or its wiring is open.
 
 | Wire | 3.5 mm TRS contact | Signal | PAM8403 connection |
 | --- | --- | --- | --- |

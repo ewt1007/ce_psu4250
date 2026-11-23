@@ -23,7 +23,10 @@ from src.app import (
     SCHEDULE_ACCENT,
     SCHEDULE_ALARM_ON,
     SCHEDULE_BACKGROUND,
+    SCHEDULE_NAME_GAP,
     SCHEDULE_ROW_HEIGHT,
+    SCHEDULE_ROW_WIDTH,
+    SCHEDULE_TIME_X,
     SECONDS_DIGIT_HEIGHT,
     SECONDS_DIGIT_WIDTH,
     SECONDS_Y,
@@ -37,6 +40,7 @@ from src.buttons import Button
 from src.clock import FixedClock
 from src.event_filter import auto_alarm_keys, event_alarm_is_enabled
 from src.events import Event
+from src.font import text_width, truncate_text
 from src.scheduler import ScheduledAlarm
 from src.settings import (
     CalendarSetting,
@@ -234,6 +238,36 @@ class ClockAppTests(unittest.TestCase):
         self.assertEqual(app._text_cache["alarms_label"][1], 2)
         self.assertEqual(app._text_cache["next_alarm_headline"][1], 4)
         self.assertEqual(app._text_cache["next_alarm_detail"][1], 3)
+
+    def test_long_next_alarm_name_is_cut_with_a_period(self):
+        long_name = "COMPUTER ARCHITECTURE AND DESIGN"
+        event = Event(
+            long_name,
+            datetime.combine(
+                NOW.date() + timedelta(days=1),
+                time(9, 0),
+                tzinfo=EST,
+            ),
+            datetime.combine(
+                NOW.date() + timedelta(days=1),
+                time(10, 0),
+                tzinfo=EST,
+            ),
+            event_type="class",
+        )
+        settings = Settings(
+            timezone="EST",
+            calendars=(CalendarSetting("Class", minutes_before=45),),
+        )
+        app = self.make_app(settings, events=(event,))
+        app.render(NOW)
+
+        self.assertEqual(app._text_cache["next_alarm_time"][0], "08:15")
+        self.assertEqual(app._text_cache["next_alarm_time"][3], "left")
+        self.assertNotIn("next_alarm_headline", app._text_cache)
+        display_name = app._text_cache["next_alarm_name"][0]
+        self.assertTrue(display_name.endswith("."))
+        self.assertNotEqual(display_name, long_name)
 
     def test_no_alarm_shows_the_empty_state(self):
         app = self.make_app(Settings(timezone="EST"))
@@ -530,6 +564,36 @@ class ManualScheduleTests(unittest.TestCase):
 
         app.render(NOW + timedelta(seconds=26))
         self.assertEqual(app.mode, AppMode.NORMAL)
+
+    def test_long_event_name_is_cut_below_fixed_time(self):
+        long_name = "SECURED WEB AND DATA SYSTEM DEVELOPMENT"
+        event = Event(
+            long_name,
+            datetime.combine(
+                NOW.date(), time(16, 30), tzinfo=EST
+            ),
+            datetime.combine(
+                NOW.date(), time(17, 30), tzinfo=EST
+            ),
+            event_type="class",
+        )
+        app = self.make_schedule_app(events=(event,))
+        app.handle_button(Button.SCHEDULE, NOW)
+        app.render(NOW)
+
+        time_text = f"{event.start:%a %H:%M}-{event.end:%H:%M}"
+        name_x = (
+            SCHEDULE_TIME_X
+            + text_width(time_text, 2)
+            + SCHEDULE_NAME_GAP
+        )
+        name_width = SCHEDULE_ROW_WIDTH - (name_x - 10) - 12
+        expected_name = truncate_text(long_name.upper(), name_width, 2)
+        signature = app._schedule_row_signatures[1]
+        self.assertEqual(signature[4], time_text)
+        self.assertEqual(signature[5], expected_name)
+        self.assertTrue(expected_name.endswith("."))
+        self.assertNotEqual(expected_name, long_name.upper())
 
     def test_schedule_always_lists_the_default_alarm(self):
         app = self.make_schedule_app(events=())
@@ -1045,13 +1109,47 @@ class AlarmScreenTests(unittest.TestCase):
         self.assertEqual(app.mode, AppMode.NORMAL)
         self.assertEqual(app._background, BACKGROUND)
 
-    def test_blue_does_not_dismiss_a_ringing_alarm(self):
+    def test_blue_dismisses_a_ringing_alarm(self):
         app, controller = self.make_alarm_app()
         controller.force_ring(app.clock.now())
         app.render()
         app.handle_button(Button.SCHEDULE, app.clock.now())
-        self.assertEqual(controller.state, AlarmState.RINGING)
-        self.assertEqual(app.mode, AppMode.RINGING)
+        self.assertEqual(controller.state, AlarmState.IDLE)
+        self.assertEqual(app.mode, AppMode.SUMMARY)
+
+    def test_long_event_name_is_cut_with_a_period_on_the_ringing_screen(self):
+        long_name = "SECURED WEB AND DATA SYSTEM DEVELOPMENT"
+        app, controller = self.make_alarm_app()
+        controller.force_ring(
+            app.clock.now(),
+            ScheduledAlarm(at=app.clock.now(), label=long_name),
+        )
+        app.render()
+
+        display_name = app._text_cache["ring_label"][0]
+        self.assertTrue(display_name.endswith("."))
+        self.assertNotEqual(display_name, long_name)
+        self.assertLessEqual(text_width(display_name, 3), 440)
+
+    def test_long_summary_event_name_is_cut_beside_the_time(self):
+        long_name = "SECURED WEB AND DATA SYSTEM DEVELOPMENT"
+        app, _controller = self.make_alarm_app()
+        moment = app.clock.now()
+        app.events = (
+            Event(
+                long_name,
+                moment.replace(hour=9, minute=0, second=0, microsecond=0),
+                moment.replace(hour=10, minute=0, second=0, microsecond=0),
+                event_type="class",
+            ),
+        )
+        app.preview_summary(moment)
+
+        self.assertIn("summary_event_time_0", app._text_cache)
+        display_name = app._text_cache["summary_event_name_0"][0]
+        self.assertTrue(display_name.endswith("."))
+        self.assertNotEqual(display_name, long_name)
+        self.assertLessEqual(text_width(display_name, 2), 224)
 
     def test_snooze_shows_a_confirmation_message(self):
         app, controller = self.make_alarm_app()

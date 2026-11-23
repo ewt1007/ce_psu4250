@@ -1,3 +1,4 @@
+import struct
 import tempfile
 import unittest
 import wave
@@ -28,6 +29,18 @@ class AlarmWavTests(unittest.TestCase):
                     len(wav.readframes(wav.getnframes())) // 4,
                 )
             self.assertGreater(path.stat().st_size, 44)
+
+    def test_both_channels_carry_the_same_alarm_samples(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "alarm.wav"
+            write_alarm_wav(path)
+            with wave.open(str(path), "rb") as wav:
+                frames = wav.readframes(wav.getnframes())
+        samples = struct.unpack(f"<{len(frames) // 2}h", frames)
+        left = samples[0::2]
+        right = samples[1::2]
+        self.assertEqual(left, right)
+        self.assertTrue(any(left))
 
     def test_each_alarm_sound_has_a_distinct_profile(self):
         data = {}

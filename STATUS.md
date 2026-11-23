@@ -1,6 +1,6 @@
 # Project Work by Week
 
-## Week 5
+## Weeks of September 28th & October 5th
 
 ### Dev board image and wifi connectivity
 
@@ -21,7 +21,7 @@
   - usb to ttl serial cable
   - antenna (wireless connection to dev board).
   
-## Week 7
+## Week of October 12th
 
 ### Project Timeline
 
@@ -48,7 +48,7 @@ Things I've ordered off amazon this week to use in our project:
 - 3W 8Ω mini speakers
 - 16mm colored push buttons
 
-## Week 8
+## Week of October 19th
 
 ### Minimum Viable Features:
 
@@ -95,13 +95,13 @@ Implemented file structure to organize workflow.
 
 I've also added files into folders to give an idea of how this will look.
 
-## Weeks 9 & 10
+## Weeks of October 26th & November 2nd
 
 Week 9's primary task was to get the display screen set up and working. This task has proven to be monumental. After spending many, many hours in week 9 trying and failing to get the SPI TFT Display to work, I resorted to created a new Debian Image in week 10 to modify the device tree and add Arduino as a second CPU, as potential fixes.
 
 This attempt, however, was also fruitless. Looking forward into week 11 and beyond, I think it's time to use a different screen which will be much easier to work with. Once we get our project in a working state, if we have time, we can consider circling back to our 3.5" TFT Display.
 
-## Week 11
+## Week of November 9th
 
 ### Display
 
@@ -181,7 +181,7 @@ Added tests for GPIO decoding and debounce, alarm triggering, snooze, dismiss,
 toggle, WAV generation, and every app screen transition. 93 tests passed
 locally and on the Oz64.
 
-## Week 12
+## Week of November 16th
 
 ### Manual schedule mode
 
@@ -261,7 +261,7 @@ Here's some images and a video of the Manual Schedule Mode in action.
   manual selection, main-screen layout, and event ringing. 142 tests pass
   locally.
 
-## Week 15
+## Week of November 23rd
 
 ### Default Alarm and performance
 
@@ -299,8 +299,6 @@ Here's some images and a video of the Manual Schedule Mode in action.
   selection, keyboard-free editor hints, and settings validation. 166 tests
   pass locally.
 
-## Week 16
-
 ### Google Calendar synchronization
 
 - Added read-only Google Calendar sync through the calendar's secret iCal
@@ -326,8 +324,6 @@ Here's some images and a video of the Manual Schedule Mode in action.
 - Added parser, recurrence, cache, multi-calendar merge, duplicate handling,
   background-sync, settings, and app-update tests. 188 tests pass locally.
 
-## Week 17
-
 ### Calendar-owned alarm settings
 
 - Moved `minutes_before`, `auto_alarm`, and `sound` directly onto each entry in
@@ -342,4 +338,19 @@ Here's some images and a video of the Manual Schedule Mode in action.
 - Added validation that calendar names are unique regardless of case.
 - Updated the settings, filter, scheduler, app, calendar-sync, and documentation
   tests for the calendar-owned schema. 182 tests pass locally.
+
+### Event-name truncation and alarm controls
+
+- Added the `&` glyph to the built-in 5x7 font for calendar titles such as
+  `Secured Web & Data System Development`.
+- Event names that do not fit now end with a period at the last whole
+  character, such as `ROBOTICS FOR EVE.` Instead of animating, the alarm time
+  and schedule-row time stay fixed on the left.
+- The same truncation is used on the main clock, schedule, ringing, and
+  summary screens.
+- Blue now dismisses a ringing alarm like green; red still snoozes.
+- Added button-press and dismissal logging for diagnostics, and verified all
+  three panel buttons on the board.
+- Added truncation, font, and long-name screen tests. 190 tests pass locally
+  and on the Oz64.
 

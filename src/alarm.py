@@ -215,6 +215,8 @@ class AlarmController:
     def dismiss(self, now: Optional[datetime] = None) -> bool:
         """Stop the current alarm or cancel a pending snooze."""
         was_active = self.state in (AlarmState.RINGING, AlarmState.SNOOZED)
+        if was_active:
+            LOG.info("Alarm dismissed")
         self._stop_sound()
         self.state = AlarmState.IDLE
         self.snooze_until = None
