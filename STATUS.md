@@ -358,3 +358,14 @@ Here's some images and a video of the Manual Schedule Mode in action.
 
 Began work on 3D print. Designed body and currently in the process of printing.
 
+### Tasks for the next two weeks:
+
+- Assemble 3D print
+- Settings page for user to manually modify their settings
+- Potentially a website to do:
+  - Add new calendars
+  - Settings via GUI
+  - Infopage
+- mp4 files to have users select audio in settings
+- ensure calendar syncs on boot
+- Create Project Presentation
