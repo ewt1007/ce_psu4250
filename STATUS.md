@@ -354,3 +354,7 @@ Here's some images and a video of the Manual Schedule Mode in action.
 - Added truncation, font, and long-name screen tests. 190 tests pass locally
   and on the Oz64.
 
+## Week of November 30th
+
+Began work on 3D print. Designed body and currently in the process of printing.
+
