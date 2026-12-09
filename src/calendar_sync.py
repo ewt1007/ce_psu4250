@@ -30,6 +30,8 @@ LOG = logging.getLogger(__name__)
 DEFAULT_REFRESH_MINUTES = 15
 DEFAULT_WINDOW_DAYS = 7
 DEFAULT_TIMEOUT_SECONDS = 15
+DEFAULT_INITIAL_RETRY_SECONDS = 10
+DEFAULT_MAX_INITIAL_RETRY_SECONDS = 60
 _MAX_PERIODS = 10000
 
 _DAY_INDEX = {
@@ -748,12 +750,18 @@ class CalendarSync:
         cache_path: str | Path,
         refresh_seconds: int = DEFAULT_REFRESH_MINUTES * 60,
         timeout: int = DEFAULT_TIMEOUT_SECONDS,
+        initial_retry_seconds: int = DEFAULT_INITIAL_RETRY_SECONDS,
+        max_initial_retry_seconds: int = DEFAULT_MAX_INITIAL_RETRY_SECONDS,
     ):
         self.sources = tuple(sources)
         self.timezone = timezone
         self.cache_path = Path(cache_path)
         self.refresh_seconds = max(60, refresh_seconds)
         self.timeout = timeout
+        self.initial_retry_seconds = max(1, initial_retry_seconds)
+        self.max_initial_retry_seconds = max(
+            self.initial_retry_seconds, max_initial_retry_seconds
+        )
         self.cached_events = load_calendar_cache(self.cache_path)
         self.events: tuple[Event, ...] = self.cached_events or ()
         self._pending: Optional[tuple[Event, ...]] = None
@@ -821,9 +829,25 @@ class CalendarSync:
         self._thread.start()
 
     def _run(self) -> None:
+        # The first sync after boot is the most important one.  If the
+        # network is not ready yet, retry with a short backoff instead of
+        # waiting the full refresh interval before trying again.
+        initial_sync = True
+        retry_seconds = self.initial_retry_seconds
         while not self._stop.is_set():
-            self.refresh_once()
-            self._stop.wait(self.refresh_seconds)
+            if self.refresh_once() is not None:
+                initial_sync = False
+                retry_seconds = self.initial_retry_seconds
+                self._stop.wait(self.refresh_seconds)
+                continue
+
+            if initial_sync:
+                self._stop.wait(retry_seconds)
+                retry_seconds = min(
+                    retry_seconds * 2, self.max_initial_retry_seconds
+                )
+            else:
+                self._stop.wait(self.refresh_seconds)
 
     def stop(self) -> None:
         self._stop.set()

@@ -341,6 +341,40 @@ class CalendarCacheTests(unittest.TestCase):
             self.assertEqual(sync.take_update(), events)
             self.assertIsNone(sync.take_update())
 
+    def test_startup_sync_retries_until_it_succeeds(self):
+        events = (
+            Event(
+                "Algorithms",
+                datetime(2026, 11, 21, 10, 0, tzinfo=NY),
+                datetime(2026, 11, 21, 11, 0, tzinfo=NY),
+                event_type="CLASS",
+            ),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            sync = CalendarSync(
+                (CalendarSetting("Class", url="https://example.com/private.ics"),),
+                NY,
+                Path(directory) / "calendar.json",
+                refresh_seconds=900,
+                initial_retry_seconds=10,
+                max_initial_retry_seconds=60,
+            )
+            sync.refresh_once = mock.Mock(
+                side_effect=[None, None, events]
+            )
+            waits = []
+
+            def fake_wait(seconds):
+                waits.append(seconds)
+                if len(waits) >= 3:
+                    sync.stop()
+                return True
+
+            with mock.patch.object(sync._stop, "wait", side_effect=fake_wait):
+                sync._run()
+
+        self.assertEqual(waits, [10, 20, 900])
+
 
 if __name__ == "__main__":
     unittest.main()

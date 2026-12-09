@@ -11,11 +11,12 @@
 | CS | 24 | CE0 |
 | DC | 22 | GPIO25 |
 | RST | 26 | CE1 |
-| BL | 1 | +3V3 |
+| BL | 12 | GPIO_18 / PWM2 |
 
-Wire the display with the Oz64 powered off. VCC and BL both need 3.3 V, so run
-a short jumper from pin 1 to each of them, or use a breadboard rail. The
-display uses SPI3; SDA and SCL are its data and clock inputs, not I²C.
+Wire the display with the Oz64 powered off. VCC needs 3.3 V from pin 1. The
+`BL` pin goes to header pin 12 for PWM dimming; if you are not installing the
+dimmer, connect `BL` to pin 1 instead and leave it always on. The display uses
+SPI3; SDA and SCL are its data and clock inputs, not I²C.
 
 ## Device tree
 
@@ -67,6 +68,63 @@ cat /sys/class/graphics/fb0/virtual_size
 A framebuffer device by itself does not prove that the panel is displaying
 pixels, so draw a test pattern or run the clock.
 
+## Backlight dimming
+
+The XIITIA module is specified for a 3.3 V PWM signal on `BL`, and the usual
+3.5-inch board has a transistor between that pad and the LED backlight. Header
+pin 12 is XGPIOB[19], which is also PWM[2]; the tracked configuration uses
+`pwmchip0` channel 2 at 1 kHz. Move the `BL` wire from pin 1 to pin 12, and
+leave `VCC` on pin 1. If your particular board wires `BL` straight to the LED
+anodes instead of a transistor gate, add a small N-MOSFET buffer rather than
+drawing the backlight current from the header pin.
+
+The PWM pin is not muxed by the stock device tree. `scripts/backlight_setup.sh`
+loads the PWM module, writes the VIVO_D2 pinmux register (`0x03001154`) to
+function 6, exports channel 2, and sets the initial brightness. The installer
+runs it once and also installs an `oz64-backlight.service` that repeats it at
+boot.
+
+Test the channel before moving the display wire if you want to be cautious:
+
+```bash
+sudo bash scripts/backlight_setup.sh
+python3 -m src.backlight --chip pwmchip0 --channel 2 --brightness 50
+```
+
+The second command changes the PWM duty cycle but does not prove the panel is
+lit until `BL` is on pin 12. If the screen is dark after moving the wire, check:
+
+```bash
+ls -l /sys/class/pwm/pwmchip0
+cat /sys/class/pwm/pwmchip0/pwm2/{period,duty_cycle,enable}
+dmesg | grep -i pwm
+```
+
+If the display module does not already have a 10 kΩ pulldown from `BL` to
+ground, fit one so the backlight stays off while the PWM pin is not driven.
+Do not connect `BL` to 5 V.
+
+Brightness and the night schedule live in `config/settings.json`:
+
+```json
+"backlight": {
+  "enabled": true,
+  "pwm_chip": "pwmchip0",
+  "pwm_channel": 2,
+  "frequency_hz": 1000,
+  "brightness": 100,
+  "night_brightness": 10,
+  "night_start": "22:00",
+  "night_end": "07:00",
+  "wake_seconds": 15
+}
+```
+
+`brightness` is used during the day and whenever an alarm is ringing. The
+clock dims to `night_brightness` during the night window and returns to full
+brightness for `wake_seconds` after a button press. Set `night_brightness` to
+0 to blank the backlight at night; the ringing alarm still uses the day level.
+
 ## Recovery
 
 The original boot menu is saved as `/boot/extlinux/extlinux.before-tft`, and
@@ -84,7 +142,10 @@ Three momentary push buttons connect to free GPIOs on the Oz64 header. They are
 wired **active-low**: one side of each switch goes to a GPIO line, the other side
 goes to common ground. Each line needs an external **10 kΩ pull-up to +3V3**;
 the SG2000 pinctrl driver does not reliably apply an internal pull-up on this
-kernel.
+kernel. As a safety net, `scripts/backlight_setup.sh` also enables the pad
+pull-ups directly for all three button lines at boot. That keeps a disconnected
+or loose button line from floating low and looking permanently pressed, but it
+does not replace the external resistors.
 
 | Button | Oz64 physical pin | Header label | SoC port | GPIO device | Line |
 | --- | ---: | --- | --- | --- | ---: |
@@ -114,6 +175,23 @@ line to ground, close to the button, to suppress electrical noise. The clock
 also debounces every input in software (60 ms by default), so the capacitors are
 not required for a bench test.
 
+If a button only responds when its wire is touched or removed, the GPIO line is
+floating. Check the 10 kΩ pull-up and check that pressing the switch actually
+connects the GPIO line to ground. The setup script enables the internal pad
+pull-up as a backup, but the switch still has to short the line to ground when
+pressed. After repairing a button wire or removing a short, reset the button
+reader without rebooting:
+
+```bash
+sudo bash scripts/refresh_buttons.sh
+# or: sudo systemctl reload oz64-clock
+```
+
+To test the board input independently of a suspect switch, briefly touch a
+jumper wire from the button's header pin to GND. For the blue button that is
+pin 15. If the schedule screen opens, the GPIO and software are working and the
+switch or its wiring needs attention.
+
 Button colour convention:
 
 | Colour | Button | Action |
@@ -124,7 +202,8 @@ Button colour convention:
 
 Do **not** use pins 19, 21, 23, 24, or 26: they carry the display's SPI3 bus and
 control lines. Do not use pin 21 (XGPIOB[15]) for a button even though the
-display does not read MISO.
+display does not read MISO. Pin 12 is the backlight PWM output, so reserve it
+for `BL` and do not assign it to a button.
 
 ### Test the buttons
 

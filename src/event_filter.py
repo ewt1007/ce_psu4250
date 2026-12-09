@@ -2,7 +2,8 @@
 
 Every event comes from a configured calendar.  The calendar name is the event
 type, and that calendar supplies the wake-up buffer, automatic-alarm flag, and
-sound.  Only the first auto-alarm event of a day is selected automatically.
+sound.  Only the first morning auto-alarm event of a day is selected
+automatically; afternoon and evening events require a manual override.
 """
 
 from __future__ import annotations
@@ -27,18 +28,26 @@ def calendar_alarm_setting(
     return None
 
 
+def is_morning_event(event: Event) -> bool:
+    """Return whether an event starts in the AM hours (before noon)."""
+    return event.start.hour < 12
+
+
 def auto_alarm_keys(
     events: Iterable[Event], settings: Settings
 ) -> set[str]:
     """Return the event keys that own an automatic alarm for their day.
 
-    The earliest event of each calendar day whose calendar has
-    ``auto_alarm=True`` wins.  Ties are broken by end time and then name.
+    Only events that start before noon are eligible.  The earliest morning
+    event of each calendar day whose calendar has ``auto_alarm=True`` wins.
+    Ties are broken by end time and then name.
     """
     first_by_day: dict[date, Event] = {}
     for event in events:
         rule = calendar_alarm_setting(settings, event)
         if rule is None or not rule.auto_alarm:
+            continue
+        if not is_morning_event(event):
             continue
 
         day = event.start.date()

@@ -6,6 +6,7 @@
 | --- | --- |
 | Development board | PINE64 Oz64 (Sophgo SG2000), running the NatTuck `sophgo-sg200x-debian` image |
 | Display | XIITIA 3.5-inch ST7796 SPI TFT, 320×480, 16-bit RGB565 |
+| Backlight | PWM on header pin 12 (XGPIOB[19], PWM[2]) for day/night dimming |
 | Storage | microSD card with the Debian image |
 | Power | Board power supply; display powered from the 3.3 V header pin |
 | Network | Ethernet (`end0`) with DHCP, also used for SSH and NTP |

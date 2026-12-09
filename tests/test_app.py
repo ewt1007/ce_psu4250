@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 
 from src.alarm import AlarmController, AlarmState
 from src.app import (
@@ -36,13 +37,14 @@ from src.app import (
     TIME_Y,
     ClockApp,
 )
-from src.buttons import Button
+from src.buttons import Button, ButtonError
 from src.clock import FixedClock
 from src.event_filter import auto_alarm_keys, event_alarm_is_enabled
 from src.events import Event
 from src.font import text_width, truncate_text
 from src.scheduler import ScheduledAlarm
 from src.settings import (
+    BacklightSettings,
     CalendarSetting,
     DefaultAlarmSetting,
     Settings,
@@ -552,6 +554,33 @@ class ManualScheduleTests(unittest.TestCase):
         self.assertEqual(app.mode, AppMode.SCHEDULE)
 
         app.render(NOW + timedelta(seconds=16))
+        self.assertEqual(app.mode, AppMode.NORMAL)
+
+    def test_blue_reopens_schedule_after_it_times_out(self):
+        app = self.make_schedule_app()
+        app.handle_button(Button.SCHEDULE, NOW)
+        app.render(NOW + timedelta(seconds=16))
+        self.assertEqual(app.mode, AppMode.NORMAL)
+
+        app.handle_button(Button.SCHEDULE, NOW + timedelta(seconds=17))
+        self.assertEqual(app.mode, AppMode.SCHEDULE)
+
+    def test_blue_opens_schedule_from_summary_and_message_screens(self):
+        app = self.make_schedule_app()
+        app._show_summary(NOW)
+        app.handle_button(Button.SCHEDULE, NOW + timedelta(seconds=1))
+        self.assertEqual(app.mode, AppMode.SCHEDULE)
+
+        app._show_message("TEST MESSAGE", NOW, 10)
+        app.handle_button(Button.SCHEDULE, NOW + timedelta(seconds=1))
+        self.assertEqual(app.mode, AppMode.SCHEDULE)
+
+    def test_preview_summary_still_gets_a_timeout(self):
+        app = self.make_schedule_app()
+        app.preview_summary(NOW)
+        self.assertIsNotNone(app.mode_until)
+
+        app.render(NOW + timedelta(seconds=11))
         self.assertEqual(app.mode, AppMode.NORMAL)
 
     def test_schedule_button_resets_the_inactivity_timer(self):
@@ -1184,6 +1213,137 @@ class AlarmScreenTests(unittest.TestCase):
         app.render()
         app.handle_button(Button.TOGGLE, app.clock.now())
         self.assertEqual(app.mode, AppMode.NORMAL)
+
+
+class FakeButtonPoller:
+    def __init__(self):
+        self.closed = False
+
+    def poll(self):
+        return []
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class ButtonLogTests(unittest.TestCase):
+    def test_button_log_includes_colour_and_function(self):
+        app = ClockApp(
+            settings=Settings(timezone="EST"),
+            clock=FixedClock(NOW),
+        )
+        with self.assertLogs("src.app", level="INFO") as captured:
+            app.handle_button(Button.SNOOZE, NOW)
+            app.handle_button(Button.TOGGLE, NOW + timedelta(seconds=1))
+            app.handle_button(Button.SCHEDULE, NOW + timedelta(seconds=2))
+        output = "\n".join(captured.output)
+        self.assertIn("[RED] SNOOZE", output)
+        self.assertIn("[GREEN] TOGGLE", output)
+        self.assertIn("[BLUE] SCHEDULE", output)
+
+
+class ButtonReloadTests(unittest.TestCase):
+    def test_reload_closes_and_reopens_the_gpio_reader(self):
+        old = FakeButtonPoller()
+        new = FakeButtonPoller()
+        app = ClockApp(
+            settings=Settings(timezone="EST"),
+            clock=FixedClock(NOW),
+            buttons=old,
+        )
+        with mock.patch(
+            "src.app.open_button_reader", return_value=new
+        ) as opener:
+            app.reload_buttons()
+        self.assertTrue(old.closed)
+        self.assertIs(app.buttons, new)
+        opener.assert_called_once()
+
+    def test_reload_failure_leaves_the_clock_without_buttons(self):
+        old = FakeButtonPoller()
+        app = ClockApp(
+            settings=Settings(timezone="EST"),
+            clock=FixedClock(NOW),
+            buttons=old,
+        )
+        with mock.patch(
+            "src.app.open_button_reader",
+            side_effect=ButtonError("no device"),
+        ):
+            app.reload_buttons()
+        self.assertTrue(old.closed)
+        self.assertIsNone(app.buttons)
+
+
+class FakeBacklight:
+    def __init__(self):
+        self.levels: list[int] = []
+        self.closed = False
+
+    def set_brightness(self, percent: int) -> None:
+        self.levels.append(percent)
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class BacklightTests(unittest.TestCase):
+    def make_app(self, moment: datetime, backlight: FakeBacklight) -> ClockApp:
+        return ClockApp(
+            settings=Settings(
+                timezone="EST",
+                backlight=BacklightSettings(
+                    enabled=True,
+                    brightness=100,
+                    night_brightness=10,
+                    night_start=time(22, 0),
+                    night_end=time(7, 0),
+                    wake_seconds=15,
+                ),
+            ),
+            clock=FixedClock(moment),
+            backlight=backlight,
+        )
+
+    def test_daytime_uses_full_brightness(self):
+        backlight = FakeBacklight()
+        app = self.make_app(datetime(2026, 11, 13, 12, 0, tzinfo=EST), backlight)
+        app.render()
+        self.assertEqual(backlight.levels[-1], 100)
+
+    def test_night_uses_night_brightness(self):
+        backlight = FakeBacklight()
+        moment = datetime(2026, 11, 13, 23, 0, tzinfo=EST)
+        app = self.make_app(moment, backlight)
+        app.render()
+        self.assertEqual(backlight.levels[-1], 10)
+
+    def test_ringing_uses_full_brightness_at_night(self):
+        backlight = FakeBacklight()
+        moment = datetime(2026, 11, 13, 23, 0, tzinfo=EST)
+        app = self.make_app(moment, backlight)
+        app.preview_ringing(moment)
+        app.update_backlight(moment)
+        self.assertEqual(backlight.levels[-1], 100)
+
+    def test_button_wakes_the_display_then_it_dims_again(self):
+        backlight = FakeBacklight()
+        moment = datetime(2026, 11, 13, 23, 0, tzinfo=EST)
+        app = self.make_app(moment, backlight)
+        app.render()
+        self.assertEqual(backlight.levels[-1], 10)
+
+        app.handle_button(Button.SNOOZE, moment)
+        self.assertEqual(backlight.levels[-1], 100)
+
+        app.render(moment + timedelta(seconds=16))
+        self.assertEqual(backlight.levels[-1], 10)
+
+    def test_close_closes_the_backlight(self):
+        backlight = FakeBacklight()
+        app = self.make_app(datetime(2026, 11, 13, 12, 0, tzinfo=EST), backlight)
+        app.close()
+        self.assertTrue(backlight.closed)
 
 
 if __name__ == "__main__":

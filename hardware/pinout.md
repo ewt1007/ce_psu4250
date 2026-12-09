@@ -17,7 +17,7 @@ if the orientation is unclear.
 | CS | 24 | CE0 | SPI3 chip select |
 | DC | 22 | GPIO25 | Data/command, SoC XGPIOA18 |
 | RST | 26 | CE1 | Reset, SoC XGPIOA28 used as GPIO |
-| BL | 1 | +3V3 | Always-on backlight |
+| BL | 12 | GPIO_18 | PWM2 backlight dimming, SoC XGPIOB[19] |
 
 ## Buttons
 
@@ -34,7 +34,12 @@ or 14 for ground. See `hardware/wiring.md` for the diagram and the optional
 
 ## Notes
 
-- VCC and BL share the 3.3 V supply. Use a split connection or a breadboard.
+- VCC goes to 3.3 V on pin 1. BL goes to pin 12, which is XGPIOB[19] muxed to
+  PWM[2], so the clock can dim the backlight. Connect BL to pin 1 instead only
+  if you want it always on.
+- `scripts/backlight_setup.sh` selects the PWM pinmux and exports
+  `pwmchip0` channel 2. See `hardware/wiring.md` for the test and recovery
+  commands.
 - The display's SDA and SCL pins are **SPI data and clock**, not I²C.
 - The eight-pin display interface does not use the Oz64's MISO pin.
 - Physical pin 26 is labeled CE1 on the header but is used as the reset GPIO in

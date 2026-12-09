@@ -85,6 +85,26 @@ class ButtonSettings:
 
 
 @dataclass(frozen=True)
+class BacklightSettings:
+    """PWM backlight and day/night dimming settings.
+
+    Header pin 12 is XGPIOB[19], muxed to PWM[2], so the Oz64 exposes it as
+    ``pwmchip0`` channel 2.  ``enabled`` is opt-in because a board without the
+    PWM setup keeps its display at full brightness from the 3.3 V rail.
+    """
+
+    enabled: bool = False
+    pwm_chip: str = "pwmchip0"
+    pwm_channel: int = 2
+    frequency_hz: int = 1000
+    brightness: int = 100
+    night_brightness: int = 10
+    night_start: time = time(22, 0)
+    night_end: time = time(7, 0)
+    wake_seconds: int = 15
+
+
+@dataclass(frozen=True)
 class Settings:
     timezone: str = "America/New_York"
     rotation: int = 90
@@ -94,6 +114,7 @@ class Settings:
         default_factory=DefaultAlarmSetting
     )
     buttons: ButtonSettings = field(default_factory=ButtonSettings)
+    backlight: BacklightSettings = field(default_factory=BacklightSettings)
     snooze_minutes: int = 9
     summary_seconds: int = 10
     sound: bool = True
@@ -293,6 +314,88 @@ def _parse_buttons(value: Any) -> ButtonSettings:
     )
 
 
+def _parse_backlight(value: Any) -> BacklightSettings:
+    if value is None:
+        return BacklightSettings()
+    if not isinstance(value, dict):
+        raise SettingsError("'backlight' must be an object or null")
+
+    enabled = value.get("enabled", BacklightSettings.enabled)
+    if not isinstance(enabled, bool):
+        raise SettingsError("Backlight 'enabled' must be true or false")
+
+    chip = value.get("pwm_chip", BacklightSettings.pwm_chip)
+    if isinstance(chip, bool):
+        raise SettingsError("Backlight 'pwm_chip' must be pwmchip0 or an integer")
+    if isinstance(chip, int):
+        if not 0 <= chip <= 15:
+            raise SettingsError("Backlight 'pwm_chip' must be between 0 and 15")
+        chip = f"pwmchip{chip}"
+    elif isinstance(chip, str):
+        chip = chip.strip()
+        if not chip or "/" in chip or any(character.isspace() for character in chip):
+            raise SettingsError("Backlight 'pwm_chip' must be a name such as pwmchip0")
+    else:
+        raise SettingsError("Backlight 'pwm_chip' must be pwmchip0 or an integer")
+
+    channel = value.get("pwm_channel", BacklightSettings.pwm_channel)
+    if not isinstance(channel, int) or isinstance(channel, bool):
+        raise SettingsError("Backlight 'pwm_channel' must be an integer")
+    if not 0 <= channel <= 15:
+        raise SettingsError("Backlight 'pwm_channel' must be between 0 and 15")
+
+    frequency_hz = value.get("frequency_hz", BacklightSettings.frequency_hz)
+    if not isinstance(frequency_hz, int) or isinstance(frequency_hz, bool):
+        raise SettingsError("Backlight 'frequency_hz' must be an integer")
+    if not 100 <= frequency_hz <= 50000:
+        raise SettingsError(
+            "Backlight 'frequency_hz' must be between 100 and 50000"
+        )
+
+    brightness = value.get("brightness", BacklightSettings.brightness)
+    if not isinstance(brightness, int) or isinstance(brightness, bool):
+        raise SettingsError("Backlight 'brightness' must be an integer")
+    if not 1 <= brightness <= 100:
+        raise SettingsError("Backlight 'brightness' must be between 1 and 100")
+
+    night_brightness = value.get(
+        "night_brightness", BacklightSettings.night_brightness
+    )
+    if not isinstance(night_brightness, int) or isinstance(
+        night_brightness, bool
+    ):
+        raise SettingsError("Backlight 'night_brightness' must be an integer")
+    if not 0 <= night_brightness <= 100:
+        raise SettingsError(
+            "Backlight 'night_brightness' must be between 0 and 100"
+        )
+
+    night_start = parse_time(
+        value.get("night_start", BacklightSettings.night_start.strftime("%H:%M"))
+    )
+    night_end = parse_time(
+        value.get("night_end", BacklightSettings.night_end.strftime("%H:%M"))
+    )
+
+    wake_seconds = value.get("wake_seconds", BacklightSettings.wake_seconds)
+    if not isinstance(wake_seconds, int) or isinstance(wake_seconds, bool):
+        raise SettingsError("Backlight 'wake_seconds' must be an integer")
+    if not 0 <= wake_seconds <= 300:
+        raise SettingsError("Backlight 'wake_seconds' must be between 0 and 300")
+
+    return BacklightSettings(
+        enabled=enabled,
+        pwm_chip=chip,
+        pwm_channel=channel,
+        frequency_hz=frequency_hz,
+        brightness=brightness,
+        night_brightness=night_brightness,
+        night_start=night_start,
+        night_end=night_end,
+        wake_seconds=wake_seconds,
+    )
+
+
 def load_settings(path: Optional[str | Path] = None) -> Settings:
     """Load settings from JSON, returning defaults if the file is absent."""
     config_path = Path(path) if path is not None else DEFAULT_CONFIG_PATH
@@ -358,6 +461,7 @@ def load_settings(path: Optional[str | Path] = None) -> Settings:
             raw.get("default_alarm", raw.get("standard_alarm"))
         ),
         buttons=_parse_buttons(raw.get("buttons")),
+        backlight=_parse_backlight(raw.get("backlight")),
         snooze_minutes=snooze_minutes,
         summary_seconds=summary_seconds,
         sound=sound,
@@ -401,6 +505,17 @@ def settings_payload(settings: Settings) -> dict[str, Any]:
             "schedule": settings.buttons.schedule,
             "debounce_ms": settings.buttons.debounce_ms,
             "poll_ms": settings.buttons.poll_ms,
+        },
+        "backlight": {
+            "enabled": settings.backlight.enabled,
+            "pwm_chip": settings.backlight.pwm_chip,
+            "pwm_channel": settings.backlight.pwm_channel,
+            "frequency_hz": settings.backlight.frequency_hz,
+            "brightness": settings.backlight.brightness,
+            "night_brightness": settings.backlight.night_brightness,
+            "night_start": settings.backlight.night_start.strftime("%H:%M"),
+            "night_end": settings.backlight.night_end.strftime("%H:%M"),
+            "wake_seconds": settings.backlight.wake_seconds,
         },
         "snooze_minutes": settings.snooze_minutes,
         "summary_seconds": settings.summary_seconds,

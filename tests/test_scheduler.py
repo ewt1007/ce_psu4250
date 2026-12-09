@@ -99,6 +99,32 @@ class SchedulerTests(unittest.TestCase):
         )
         self.assertEqual(alarms[0].at, at(8, 15))
 
+    def test_afternoon_event_does_not_get_an_automatic_alarm(self):
+        settings = Settings(
+            calendars=(CalendarSetting("Class", minutes_before=45),)
+        )
+        event = Event(
+            "Compilers", at(14), at(15), event_type="class"
+        )
+        self.assertEqual(
+            scheduled_event_alarms((event,), settings, MORNING), ()
+        )
+
+    def test_afternoon_event_can_be_enabled_manually(self):
+        settings = Settings(
+            calendars=(CalendarSetting("Class", minutes_before=45),)
+        )
+        event = Event(
+            "Compilers",
+            at(14),
+            at(15),
+            alarm_enabled=True,
+            event_type="class",
+        )
+        alarms = scheduled_event_alarms((event,), settings, MORNING)
+        self.assertEqual(len(alarms), 1)
+        self.assertEqual(alarms[0].at, at(13, 15))
+
     def test_manual_override_adds_a_later_event_alarm(self):
         settings = Settings(
             calendars=(CalendarSetting("Class", minutes_before=45),)

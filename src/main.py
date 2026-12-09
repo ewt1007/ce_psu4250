@@ -12,6 +12,12 @@ from typing import Optional, Sequence
 from .alarm import AlarmController, NullAlarmSound
 from .app import ClockApp
 from .audio import ToneAlarm
+from .backlight import (
+    BacklightError,
+    BacklightSchedule,
+    PwmBacklight,
+    brightness_for_time,
+)
 from .buttons import Button, ButtonError, open_button_reader
 from .calendar_sync import CalendarSync
 from .clock import Clock, FixedClock, resolve_timezone
@@ -97,6 +103,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--no-sound",
         action="store_true",
         help="run the alarm without trying to play a sound",
+    )
+    parser.add_argument(
+        "--no-backlight",
+        action="store_true",
+        help="leave the display backlight alone",
     )
     parser.add_argument(
         "--sync-calendar",
@@ -217,6 +228,36 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 buttons.close()
             return 1
 
+    backlight: Optional[PwmBacklight] = None
+    if (
+        settings.backlight.enabled
+        and not args.no_backlight
+        and not preview
+    ):
+        try:
+            initial_brightness = brightness_for_time(
+                clock.now(),
+                BacklightSchedule(
+                    brightness=settings.backlight.brightness,
+                    night_brightness=settings.backlight.night_brightness,
+                    night_start=settings.backlight.night_start,
+                    night_end=settings.backlight.night_end,
+                ),
+            )
+            backlight = PwmBacklight(
+                chip=settings.backlight.pwm_chip,
+                channel=settings.backlight.pwm_channel,
+                frequency_hz=settings.backlight.frequency_hz,
+                initial_brightness=initial_brightness,
+            )
+        except (BacklightError, ValueError) as error:
+            logging.warning("Backlight dimming is unavailable: %s", error)
+            logging.warning(
+                "Run scripts/backlight_setup.sh and see hardware/wiring.md. "
+                "If BL is already on pin 12, the display will stay dark "
+                "until the PWM channel is available."
+            )
+
     app: Optional[ClockApp] = None
     try:
         app = ClockApp(
@@ -228,6 +269,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             events=initial_events,
             settings_path=args.config,
             calendar_sync=calendar_sync,
+            backlight=backlight,
         )
 
         if args.snapshot:
@@ -257,12 +299,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
         logging.info(
             "Clock running: timezone=%s, rotation=%s, calendars=%s, "
-            "buttons=%s, sound=%s",
+            "buttons=%s, sound=%s, backlight=%s",
             settings.timezone or "local",
             settings.rotation,
             len(settings.calendars),
             "on" if buttons is not None else "off",
             "on" if use_sound else "off",
+            "dimmed" if backlight is not None else "fixed",
         )
         app.run(max_frames=frames)
         return 0
@@ -279,6 +322,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         else:
             if buttons is not None:
                 buttons.close()
+            if backlight is not None:
+                backlight.close()
             controller.close()
         if framebuffer is not None:
             framebuffer.close()

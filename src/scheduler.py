@@ -73,11 +73,11 @@ def scheduled_event_alarms(
 ) -> tuple[ScheduledAlarm, ...]:
     """Return the effective event alarms for events in the next 24 hours.
 
-    Automatic alarms are only created for the first matching event of each
-    day.  A manual ``alarm_enabled`` value on an event overrides that choice.
-    With ``future_only`` the result omits alarms whose time has already
-    passed; the alarm controller asks for the full list so it can still notice
-    an alarm crossed between two updates.
+    Automatic alarms are only created for the first morning event of each
+    day.  Afternoon and evening events are still available through a manual
+    ``alarm_enabled=True`` override.  With ``future_only`` the result omits
+    alarms whose time has already passed; the alarm controller asks for the
+    full list so it can still notice an alarm crossed between two updates.
     """
     events = tuple(events)
     automatic_keys = auto_alarm_keys(events, settings)

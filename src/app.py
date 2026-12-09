@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import math
+import signal
 import time as time_module
 from dataclasses import dataclass, replace
 from datetime import datetime, time, timedelta
@@ -11,7 +12,13 @@ from enum import Enum
 from typing import Optional, Sequence
 
 from .alarm import AlarmController, AlarmState
-from .buttons import Button, ButtonPoller
+from .backlight import (
+    Backlight,
+    BacklightError,
+    BacklightSchedule,
+    brightness_for_time,
+)
+from .buttons import Button, ButtonError, ButtonPoller, open_button_reader
 from .calendar_sync import CalendarSync
 from .clock import (
     Clock,
@@ -59,6 +66,12 @@ ALARM_PROMPT = panel_color(255, 214, 184)
 BUTTON_RED = panel_color(255, 64, 64)
 BUTTON_GREEN = panel_color(64, 240, 104)
 BUTTON_BLUE = panel_color(72, 152, 255)
+
+BUTTON_LOG_LABELS = {
+    Button.SNOOZE: "[RED] SNOOZE (default alarm / snooze)",
+    Button.TOGGLE: "[GREEN] TOGGLE (alarm mode / selected alarm)",
+    Button.SCHEDULE: "[BLUE] SCHEDULE (manual selection)",
+}
 
 SUMMARY_BACKGROUND = panel_color(0, 20, 26)
 SUMMARY_ACCENT = panel_color(90, 230, 190)
@@ -163,6 +176,7 @@ class ClockApp:
         summary_seconds: Optional[int] = None,
         settings_path: Optional[str] = None,
         calendar_sync: Optional[CalendarSync] = None,
+        backlight: Optional[Backlight] = None,
         width: int = 480,
         height: int = 320,
     ):
@@ -170,6 +184,14 @@ class ClockApp:
         self.settings = settings or Settings()
         self.settings_path = settings_path
         self.calendar_sync = calendar_sync
+        self.backlight = backlight
+        self._backlight_schedule = BacklightSchedule(
+            brightness=self.settings.backlight.brightness,
+            night_brightness=self.settings.backlight.night_brightness,
+            night_start=self.settings.backlight.night_start,
+            night_end=self.settings.backlight.night_end,
+        )
+        self._backlight_boost_until: Optional[datetime] = None
         if framebuffer is not None:
             width = framebuffer.logical_width
             height = framebuffer.logical_height
@@ -227,6 +249,18 @@ class ClockApp:
         self._schedule_row_signatures.clear()
         self._background = color
 
+    def _default_mode_timeout(self, mode: AppMode) -> Optional[int]:
+        """Fallback timeouts so a transient screen cannot lock the UI."""
+        if mode == AppMode.SUMMARY:
+            return max(1, self.summary_seconds)
+        if mode == AppMode.MESSAGE:
+            return 2
+        if mode == AppMode.SCHEDULE:
+            return SCHEDULE_TIMEOUT_SECONDS
+        if mode == AppMode.MANUAL_ALARM:
+            return MANUAL_ALARM_TIMEOUT_SECONDS
+        return None
+
     def _set_mode(
         self,
         mode: AppMode,
@@ -234,6 +268,12 @@ class ClockApp:
         until: Optional[datetime] = None,
         message: str = "",
     ) -> None:
+        if until is None:
+            timeout = self._default_mode_timeout(mode)
+            if timeout is not None:
+                until = now + timedelta(seconds=timeout)
+        if mode != self.mode:
+            LOG.info("Screen mode: %s", mode.name)
         self.mode = mode
         self.mode_until = until
         self.message = message
@@ -533,6 +573,16 @@ class ClockApp:
             and self.mode_until is not None
             and now >= self.mode_until
         ):
+            self._set_mode(AppMode.NORMAL, now)
+
+        if (
+            self.mode not in (AppMode.NORMAL, AppMode.RINGING)
+            and self.mode_until is None
+        ):
+            LOG.warning(
+                "Screen mode %s has no timeout; returning to the clock",
+                self.mode.name,
+            )
             self._set_mode(AppMode.NORMAL, now)
 
     # ------------------------------------------------------------------
@@ -1310,6 +1360,7 @@ class ClockApp:
             self._render_manual_alarm(moment)
         else:
             self._render_normal(moment)
+        self.update_backlight(moment)
         return self.canvas
 
     def preview_ringing(self, moment: Optional[datetime] = None) -> Canvas:
@@ -1346,12 +1397,70 @@ class ClockApp:
         self._render_manual_alarm(moment)
         return self.canvas
 
+    def reload_buttons(self) -> None:
+        """Re-open the GPIO buttons, clearing any stuck debounce state."""
+        if self.buttons is not None:
+            self.buttons.close()
+            self.buttons = None
+        offsets = {
+            Button.SNOOZE: self.settings.buttons.snooze,
+            Button.TOGGLE: self.settings.buttons.toggle,
+            Button.SCHEDULE: self.settings.buttons.schedule,
+        }
+        try:
+            self.buttons = open_button_reader(
+                self.settings.buttons.chip,
+                offsets,
+                self.settings.buttons.debounce_ms,
+                self.settings.buttons.poll_ms,
+            )
+        except ButtonError as error:
+            LOG.warning("Could not reload buttons: %s", error)
+            return
+        LOG.info("Buttons reloaded")
+
+    def _desired_brightness(self, moment: datetime) -> int:
+        """Brightness for the current mode and time of day."""
+        brightness = self.settings.backlight.brightness
+        if self.mode == AppMode.RINGING:
+            return brightness
+        if (
+            self._backlight_boost_until is not None
+            and moment < self._backlight_boost_until
+        ):
+            return brightness
+        return brightness_for_time(moment, self._backlight_schedule)
+
+    def update_backlight(self, moment: Optional[datetime] = None) -> None:
+        """Apply the day/night backlight level, if a dimmer is present."""
+        if self.backlight is None:
+            return
+        if moment is None:
+            moment = self.clock.now()
+        try:
+            self.backlight.set_brightness(self._desired_brightness(moment))
+        except (BacklightError, ValueError) as error:
+            LOG.warning("Could not set backlight brightness: %s", error)
+
     def handle_button(self, button: Button, now: Optional[datetime] = None) -> None:
         """Apply a debounced button press to the alarm state and screen."""
         if now is None:
             now = self.clock.now()
         self._advance_mode(now)
-        LOG.info("Button pressed: %s", button.name)
+        wake_seconds = self.settings.backlight.wake_seconds
+        if wake_seconds > 0:
+            self._backlight_boost_until = now + timedelta(seconds=wake_seconds)
+        self.update_backlight(now)
+        LOG.info("Button pressed: %s", BUTTON_LOG_LABELS[button])
+
+        # Blue is the manual-schedule button.  Do not let a summary or
+        # confirmation message swallow it while the clock is otherwise idle.
+        if (
+            self.mode in (AppMode.SUMMARY, AppMode.MESSAGE)
+            and button == Button.SCHEDULE
+        ):
+            self._enter_schedule(now)
+            return
 
         if self.mode == AppMode.RINGING:
             if button == Button.SNOOZE and self.alarm is not None:
@@ -1428,9 +1537,26 @@ class ClockApp:
         frames = 0
         last_key: Optional[tuple[object, ...]] = None
         poll_interval = max(0.005, self.settings.buttons.poll_ms / 1000)
+        reload_requested = False
+
+        def request_reload(_signum: int, _frame: object) -> None:
+            nonlocal reload_requested
+            reload_requested = True
+
+        previous_sighup = None
+        try:
+            previous_sighup = signal.signal(signal.SIGHUP, request_reload)
+        except (ValueError, OSError):
+            # signal.signal only works in the main thread.
+            pass
+
         try:
             while max_frames is None or frames < max_frames:
                 now = self.clock.now()
+
+                if reload_requested:
+                    reload_requested = False
+                    self.reload_buttons()
 
                 if self.buttons is not None:
                     for button in self.buttons.poll():
@@ -1452,9 +1578,14 @@ class ClockApp:
                 time_module.sleep(poll_interval)
         except KeyboardInterrupt:
             pass
+        finally:
+            if previous_sighup is not None:
+                signal.signal(signal.SIGHUP, previous_sighup)
 
     def close(self) -> None:
         if self.buttons is not None:
             self.buttons.close()
         if self.alarm is not None:
             self.alarm.close()
+        if self.backlight is not None:
+            self.backlight.close()

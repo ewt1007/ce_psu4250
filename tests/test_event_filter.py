@@ -82,6 +82,40 @@ class EventFilterTests(unittest.TestCase):
         keys = auto_alarm_keys((later_class, gym, first_class), settings)
         self.assertEqual(keys, {first_class.key})
 
+    def test_afternoon_events_are_not_automatic(self):
+        settings = Settings(
+            calendars=(CalendarSetting("Class", minutes_before=45),)
+        )
+        event = Event(
+            "Algorithms", at(14), at(15), event_type="class"
+        )
+        self.assertEqual(auto_alarm_keys((event,), settings), set())
+
+    def test_noon_is_not_automatic(self):
+        settings = Settings(
+            calendars=(CalendarSetting("Class", minutes_before=45),)
+        )
+        event = Event("Lunch", at(12), at(13), event_type="class")
+        self.assertEqual(auto_alarm_keys((event,), settings), set())
+
+    def test_only_morning_events_are_automatic(self):
+        settings = Settings(
+            calendars=(CalendarSetting("Class", minutes_before=45),)
+        )
+        afternoon = Event(
+            "Algorithms", at(14), at(15), event_type="class"
+        )
+        tomorrow_morning = Event(
+            "Compilers",
+            at(9, day_offset=1),
+            at(10, day_offset=1),
+            event_type="class",
+        )
+        keys = auto_alarm_keys(
+            (afternoon, tomorrow_morning), settings
+        )
+        self.assertEqual(keys, {tomorrow_morning.key})
+
     def test_a_past_first_event_still_owns_the_automatic_slot(self):
         settings = Settings(
             calendars=(

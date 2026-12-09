@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest import mock
 
 from src.settings import (
+    BacklightSettings,
     ButtonSettings,
     CalendarSetting,
     DefaultAlarmSetting,
@@ -337,6 +338,63 @@ class SettingsTests(unittest.TestCase):
                     with self.assertRaises(SettingsError):
                         load_settings(path)
 
+    def test_backlight_defaults_to_disabled(self):
+        with tempfile.TemporaryDirectory() as directory:
+            settings = load_settings(Path(directory) / "missing.json")
+        self.assertEqual(settings.backlight, BacklightSettings())
+        self.assertFalse(settings.backlight.enabled)
+
+    def test_backlight_settings_are_loaded_and_validated(self):
+        payload = {
+            "backlight": {
+                "enabled": True,
+                "pwm_chip": 0,
+                "pwm_channel": 2,
+                "frequency_hz": 2000,
+                "brightness": 80,
+                "night_brightness": 5,
+                "night_start": "21:30",
+                "night_end": "06:45",
+                "wake_seconds": 20,
+            }
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            settings = load_settings(self._write(directory, payload))
+        self.assertEqual(
+            settings.backlight,
+            BacklightSettings(
+                enabled=True,
+                pwm_chip="pwmchip0",
+                pwm_channel=2,
+                frequency_hz=2000,
+                brightness=80,
+                night_brightness=5,
+                night_start=time(21, 30),
+                night_end=time(6, 45),
+                wake_seconds=20,
+            ),
+        )
+
+    def test_invalid_backlight_settings_are_rejected(self):
+        payloads = (
+            {"backlight": {"enabled": 1}},
+            {"backlight": {"pwm_chip": "pwmchip0/../x"}},
+            {"backlight": {"pwm_chip": 16}},
+            {"backlight": {"pwm_channel": -1}},
+            {"backlight": {"pwm_channel": "2"}},
+            {"backlight": {"frequency_hz": 50}},
+            {"backlight": {"brightness": 0}},
+            {"backlight": {"night_brightness": 101}},
+            {"backlight": {"night_start": "24:00"}},
+            {"backlight": {"wake_seconds": 301}},
+        )
+        for payload in payloads:
+            with self.subTest(payload=payload):
+                with tempfile.TemporaryDirectory() as directory:
+                    path = self._write(directory, payload)
+                    with self.assertRaises(SettingsError):
+                        load_settings(path)
+
     def test_save_and_load_round_trip(self):
         original = Settings(
             timezone="America/New_York",
@@ -353,6 +411,17 @@ class SettingsTests(unittest.TestCase):
             calendar_refresh_minutes=30,
             default_alarm=DefaultAlarmSetting(
                 at=time(6, 45), enabled=True, sound="bell"
+            ),
+            backlight=BacklightSettings(
+                enabled=True,
+                pwm_chip="pwmchip0",
+                pwm_channel=2,
+                frequency_hz=1500,
+                brightness=85,
+                night_brightness=5,
+                night_start=time(21, 15),
+                night_end=time(6, 30),
+                wake_seconds=10,
             ),
             snooze_minutes=12,
             summary_seconds=5,

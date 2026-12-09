@@ -45,6 +45,17 @@
     "debounce_ms": 60,
     "poll_ms": 20
   },
+  "backlight": {
+    "enabled": true,
+    "pwm_chip": "pwmchip0",
+    "pwm_channel": 2,
+    "frequency_hz": 1000,
+    "brightness": 100,
+    "night_brightness": 10,
+    "night_start": "22:00",
+    "night_end": "07:00",
+    "wake_seconds": 15
+  },
   "snooze_minutes": 9,
   "summary_seconds": 10,
   "sound": true

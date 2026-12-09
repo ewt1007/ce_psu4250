@@ -38,7 +38,7 @@ Created a python file to demo some clock logic. Included a test file to test the
 
 Here's a reference image for the final project design
 
-![Image of Project Demo.](images/project_inspo.jpg)
+![Image of Project Demo.](media/images/project_inspo.jpg)
 
 ### Additonal updates
 
@@ -207,10 +207,10 @@ locally and on the Oz64.
 
 Here's some images and a video of the Manual Schedule Mode in action.
 
-![Image of Manual Schedule Mode](images/manual_schedule1.jpg)
-![Image of Manual Schedule Mode](images/manual_schedule2.jpg)
+![Image of Manual Schedule Mode](media/images/manual_schedule1.jpg)
+![Image of Manual Schedule Mode](media/images/manual_schedule2.jpg)
 
-[![Clock Demo Video](images/11_16_2026.jpg)](images/11_16_2026.mp4)
+[![Clock Demo Video](media/images/11_16_2026.jpg)](media/images/11_16_2026.mp4)
 
 
 ### Event wake-up alarms
@@ -358,6 +358,22 @@ Here's some images and a video of the Manual Schedule Mode in action.
 
 Began work on 3D print. Designed body and currently in the process of printing.
 
+### Backlight dimming
+
+- Moved the TFT `BL` wire from +3V3 to header pin 12 (XGPIOB[19], PWM[2]).
+- Added `src/backlight.py`, a standard-library PWM sysfs driver that exports
+  and configures `pwmchip0` channel 2 at 1 kHz.
+- Added day/night brightness settings. The clock uses full brightness during
+  the day, `night_brightness` overnight, and full brightness while an alarm
+  rings. A button press restores full brightness for `wake_seconds`.
+- Added `scripts/backlight_setup.sh` and `oz64-backlight.service` to select the
+  VIVO_D2 pinmux, load the PWM module, export the channel, and grant the clock
+  user write access at boot.
+- Added a `--no-backlight` option and a standalone
+  `python3 -m src.backlight --brightness 50` hardware test.
+- Added backlight schedule, sysfs driver, settings, and app-integration tests.
+  209 tests pass locally.
+
 ### Tasks for the next two weeks:
 
 - Assemble 3D print
@@ -369,3 +385,39 @@ Began work on 3D print. Designed body and currently in the process of printing.
 - mp4 files to have users select audio in settings
 - ensure calendar syncs on boot
 - Create Project Presentation
+
+## Week of December 4th
+
+### Boot sync and morning-only automatic alarms
+
+- Calendar sync now starts immediately when the service boots. The service
+  waits for `network-online.target`, and the first sync retries with a short
+  backoff (10 s, 20 s, 40 s, then 60 s) until it succeeds, so a slow network at
+  boot does not leave the clock on stale cache for 15 minutes.
+- Automatic event alarms are now limited to events that start before noon. A
+  first event at 2 PM no longer schedules a wake-up. Afternoon and evening
+  events can still ring when enabled manually from the schedule screen.
+- Added tests for morning eligibility, noon boundary, manual afternoon
+  overrides, and the startup retry sequence.
+- Fixed a possible screen lockout: every transient mode now gets a fallback
+  timeout, and the blue button opens manual schedule from summary and
+  confirmation screens instead of being ignored.
+- Added regression tests for re-opening schedule after its timeout and for
+  blue-button recovery from summary/message screens. 218 tests pass locally.
+- Enabled the SoC pad pull-ups on all three button lines in
+  `scripts/backlight_setup.sh`. A floating blue line was reading as pressed;
+  the pull-up keeps it high when the switch is open. The blue switch itself
+  still needs its ground connection checked: pressing it does not pull
+  XGPIOB[22] low on the current harness.
+- Added live button reloading. `sudo systemctl reload oz64-clock` (or
+  `scripts/refresh_buttons.sh`) sends `SIGHUP`, closes and reopens the GPIO
+  reader, and resets the debounce state without restarting the process or
+  clearing in-memory alarm overrides.
+- Button log lines now name the physical colour and function, for example
+  `Button pressed: [BLUE] SCHEDULE (manual selection)`.
+- 221 tests pass locally.
+
+### 3D Print Completion
+
+- Found poorly connected wire and properly attached it
+- Printed and attached leg extensions so power cord doesn't stop clock from sitting nicely

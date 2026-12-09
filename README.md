@@ -63,7 +63,9 @@ selection, green turns the selected alarm on or off, and blue leaves the mode.
 A small left-pointing arrow immediately after the alarm name marks the selected
 row, and the red, green, and blue footer hints use their button colours.
 Selection does not change the text colour; only an alarm that is on is drawn in
-green. The mode also exits after 15 seconds without a button press.
+green. The mode also exits after 15 seconds without a button press. Summary and
+confirmation screens always have a timeout too, and the blue button opens the
+manual schedule from them instead of being ignored.
 
 When no alarm is sounding, the red button opens the Default Alarm editor. It
 shows a `DEFAULT ALARM` title, an auto-exit countdown, colored button hints,
@@ -104,9 +106,11 @@ synchronized from that calendar:
 
 Calendar-name matching is case-insensitive. Only the earliest event of each
 calendar day whose calendar has `auto_alarm: true` becomes the automatic
-alarm; later events never create a second one. A calendar with
+alarm, and the event must start before noon. Later events, and any event
+starting at 12:00 or later, never create an automatic alarm. A calendar with
 `auto_alarm: false` never creates an automatic alarm; it only supplies its
-buffer when an event is enabled explicitly.
+buffer when an event is enabled explicitly. An afternoon event can still ring
+if it is turned on manually with the green button on the schedule screen.
 
 The green button in the manual alarm-selection screen overrides the automatic
 choice for that one event. An event that is automatic can be turned off, and an
@@ -160,9 +164,13 @@ automatic, and the `chime` sound. If the same event appears in more than one
 calendar, it is listed once and the first configured calendar's event type
 wins.
 
-The sync runs in the background every `calendar_refresh_minutes` (default 15).
-Parsed events are cached in `data/calendar_events.json`, so the clock keeps
-using the last successful download while offline.
+A sync starts immediately when the clock service boots, before the normal
+`calendar_refresh_minutes` (default 15) refresh interval. The service starts
+after `network-online.target`, and the first sync retries with a short backoff
+until it succeeds, so a slow DHCP lease or Wi-Fi reconnect does not leave the
+clock on stale data for a full refresh interval. Parsed events are cached in
+`data/calendar_events.json`, so the clock keeps using the last successful
+download while offline.
 
 The secret URL is a credential. Do not commit it or put it in a backup. On the
 board, keep it in a root-only systemd environment file instead:
@@ -206,6 +214,30 @@ The Default Alarm and every calendar's alarm rule can choose one with a `sound` 
 Rules without a `sound` use `beep`. The top-level `sound` boolean remains the
 master audio switch.
 
+### Backlight dimming
+
+The XIITIA 3.5-inch TFT specifies `BL` as a 3.3 V PWM input, so the Oz64 can
+dim the backlight. The display's `BL` wire moves from +3V3 to header pin 12
+(XGPIOB[19], PWM[2]); `scripts/backlight_setup.sh` selects the pinmux, loads the
+PWM module, exports `pwmchip0` channel 2, and sets full brightness. The
+installer also installs an `oz64-backlight.service` that repeats this at boot,
+and ignores the dimmer when the PWM hardware is unavailable.
+
+The clock uses full brightness during the day, dims to `night_brightness`
+inside the `night_start`–`night_end` window, and goes back to full brightness
+for `wake_seconds` after any button press. A ringing alarm always uses the day
+brightness, even at night. Setting `night_brightness` to 0 blanks the backlight
+at night.
+
+Test the channel without changing the panel wiring:
+
+```bash
+sudo bash scripts/backlight_setup.sh
+python3 -m src.backlight --chip pwmchip0 --channel 2 --brightness 50
+```
+
+See `hardware/wiring.md` for the pinmux details and troubleshooting.
+
 ### Configuration
 
 Settings live in `config/settings.json`:
@@ -244,6 +276,17 @@ Settings live in `config/settings.json`:
     "debounce_ms": 60,
     "poll_ms": 20
   },
+  "backlight": {
+    "enabled": true,
+    "pwm_chip": "pwmchip0",
+    "pwm_channel": 2,
+    "frequency_hz": 1000,
+    "brightness": 100,
+    "night_brightness": 10,
+    "night_start": "22:00",
+    "night_end": "07:00",
+    "wake_seconds": 15
+  },
   "snooze_minutes": 9,
   "summary_seconds": 10,
   "sound": true
@@ -261,6 +304,14 @@ Settings live in `config/settings.json`:
 | `buttons.snooze`, `toggle`, `schedule` | GPIO line numbers; each must be different. Defaults are 11, 12, and 22. `schedule` is the blue manual-selection button. The old `cancel` key is still accepted for compatibility. |
 | `buttons.debounce_ms` | Software debounce time; the default 60 ms is reliable for panel buttons. |
 | `buttons.poll_ms` | How often the main loop samples the GPIO lines. |
+| `backlight.enabled` | Enables PWM brightness control. Leave `false` when `BL` is wired directly to +3V3. |
+| `backlight.pwm_chip` | PWM chip name. Header pin 12 is PWM[2] on `pwmchip0`. |
+| `backlight.pwm_channel` | PWM channel inside the chip. Pin 12 uses channel 2. |
+| `backlight.frequency_hz` | PWM frequency, 100–50000 Hz; 1000 Hz is a good default. |
+| `backlight.brightness` | Daytime and ringing brightness, 1–100%. |
+| `backlight.night_brightness` | Night brightness, 0–100%. `0` turns the backlight off. |
+| `backlight.night_start`, `night_end` | Local `HH:MM` night window; it may cross midnight. Equal times keep the day level all day. |
+| `backlight.wake_seconds` | How long a button press restores full brightness at night; 0 disables the boost. |
 | `snooze_minutes` | Snooze length, 1–60 minutes. |
 | `summary_seconds` | How long the post-dismiss greeting and event summary stays on screen, 0–300 seconds. `0` returns straight to the clock. |
 | `sound` | Master audio switch. `true` plays the selected alarm profile, `false` for a silent visual alarm. |
@@ -297,6 +348,7 @@ python3 -m src.main --test-alarm      # ring the next event alarm immediately
 python3 -m src.main --sync-calendar   # fetch and cache the calendars once
 python3 -m src.main --no-buttons      # run the display without GPIO access
 python3 -m src.main --no-sound        # visual alarm only
+python3 -m src.main --no-backlight    # leave the PWM backlight untouched
 python3 -m src.main --debug           # verbose logs
 ```
 
@@ -314,9 +366,12 @@ and the service log records a warning.
 
 `scripts/install_service.sh` installs and enables `oz64-clock.service`, which
 keeps the clock running after the SSH session closes and restarts it after a
-reboot or crash. It also creates the `gpio` group, adds a udev rule so the
-buttons are readable without root, adds `debian` to that group, and grants the
-service access to the framebuffer, audio, and GPIO devices.
+reboot or crash. It also creates the `gpio` group, adds udev rules so the
+buttons and backlight PWM are writable without root, adds `debian` to that
+group, and grants the service access to the framebuffer, audio, and GPIO
+devices. The `oz64-backlight.service` oneshot runs the PWM pinmux and export
+setup before the clock starts at every boot, and the clock waits for
+`network-online.target` before its first calendar sync.
 
 The clock does **not** depend on an SSH session. It runs under systemd as the
 `debian` user, so closing the terminal, logging out, or disconnecting Wi-Fi has
@@ -331,13 +386,25 @@ Run these on the board as `debian`:
 sudo systemctl start oz64-clock      # start it now
 sudo systemctl stop oz64-clock       # stop it
 sudo systemctl restart oz64-clock    # restart it
+sudo systemctl reload oz64-clock     # reopen the GPIO buttons only
 systemctl status oz64-clock          # is it running?
 journalctl -u oz64-clock -f          # follow live logs (Ctrl+C to exit)
 ```
 
+`systemctl reload` sends `SIGHUP` to the clock. The app closes and re-opens the
+button GPIO lines and starts a fresh debounce state, without restarting the
+process or clearing in-memory per-event alarm overrides. There is also a
+convenience script:
+
+```bash
+sudo bash scripts/refresh_buttons.sh
+```
+
 `systemctl status` should report `active (running)`. The service runs
 `python3 -m src.main --config /home/debian/ce_psu4250/config/settings.json`
-from the project directory.
+from the project directory. Button presses appear in the log with their
+physical colour and function, for example
+`Button pressed: [BLUE] SCHEDULE (manual selection)`.
 
 #### Run it in the foreground for debugging
 
