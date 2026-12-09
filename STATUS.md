@@ -421,3 +421,19 @@ Began work on 3D print. Designed body and currently in the process of printing.
 
 - Found poorly connected wire and properly attached it
 - Printed and attached leg extensions so power cord doesn't stop clock from sitting nicely
+
+### In Lab planning
+
+- How do we make the intial connection to the board when there is no wifi set-up?
+  - Bluetooth?
+  - set up the board to be a wifi hotspot?
+  - Needs to be default connection. Once wifi is added, lowest priority.
+- Need to make a database for users
+  - users can register and add known devices to their account
+  - add wifi networks over web
+  - add new calendars over web
+- Add wifi symbol to show connected/disconnected
+- Show something on screen while booting
+- Change color scheme
+- Fonts?
+
