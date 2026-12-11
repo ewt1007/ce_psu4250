@@ -525,3 +525,144 @@ The software feature set should be complete by the end of Week 6, leaving Weeks 
 Keep optional features such as custom sounds, gradual volume, and event-specific
 alarms out of the Week 1–6 commitment. Add them only if the minimum viable
 software is complete and stable before the end of Week 6.
+
+---
+
+# Web Application
+
+A modern, responsive three-page web app for configuring the alarm clock's
+development board. It implements a strict, sequential flow:
+
+```
+Page 1: Login  ──►  Page 2: Connect development board  ──►  Page 3: Enter URL
+```
+
+## Quick start
+
+Requirements: **Node.js 18+** (developed against Node 24).
+
+```bash
+# 1. Install dependencies
+npm install
+
+# 2. (Optional) configure via environment
+cp .env.example .env      # then edit values as needed
+
+# 3. Run
+npm start                 # or: npm run dev  (auto-restarts on change)
+```
+
+Then open <http://127.0.0.1:4250>.
+
+**Demo account** (configurable via `.env`):
+
+| Username | Email               | Password   |
+| -------- | ------------------- | ---------- |
+| `demo`   | `demo@example.com`  | `demo1234` |
+
+You can sign in with either the username or the email.
+
+## Pages
+
+### Page 1 — Login (`/`)
+
+- Username/email + password fields, with a password-visibility toggle.
+- Client-side and server-side validation with inline error messages.
+- Credentials verified against a scrypt-hashed password; the session id is
+  regenerated on login to prevent session fixation.
+- Successful login redirects to Page 2. Visiting `/` while already signed in
+  redirects to Page 2.
+
+### Page 2 — Development board connection (`/board`)
+
+- Shows the board's Wi-Fi hotspot **SSID** and board address.
+- Optional Wi-Fi password field (client-side only — see note below).
+- Connection states: **Disconnected → Connecting → Connected / Connection failed**.
+- **Connect** performs a real reachability probe against the board address.
+  The board is only considered reachable if the request actually succeeds;
+  a successful connection is never faked.
+- Only a verified connection allows continuing, after which the app redirects
+  to Page 3. Connection state is stored in the session.
+
+> **Why can't the page connect to Wi-Fi directly?** Browsers are not allowed to
+> change the device's Wi-Fi connection. The realistic workflow is: open your
+> operating system's Wi-Fi settings, join the board's hotspot, then return to
+> this page and press **Connect** to verify. The optional password is entered by
+> the user in their OS settings and is **never transmitted** to this server.
+
+### Page 3 — URL input (`/url`)
+
+- Clearly labelled URL field with the placeholder `http://192.168.42.1`.
+- Client-side and server-side validation (must be a valid `http`/`https` URL).
+- Displays the submitted URL, supports editing/replacing it, and preserves it
+  across navigation (stored in the session).
+- **Clear** removes it, **Back** returns to Page 2, and **Log out** ends the session.
+
+> **URL behavior:** the URL is treated purely as data. The application never
+> opens, visits, fetches, pings, redirects to, or otherwise interacts with it,
+> does not create an API request from it, and never embeds it in an iframe. It is
+> only accepted, validated, displayed and stored for a future phase.
+
+## Architecture
+
+```
+server/                     # backend (Express)
+  index.js                  # app bootstrap, middleware wiring, page routes
+  config.js                 # env-driven configuration
+  middleware/
+    auth.js                 # session guards (API + page routes)
+    security.js             # security headers + Content-Security-Policy
+    rateLimit.js            # login rate limiting
+    validate.js             # input validation/sanitisation helpers
+  routes/
+    auth.js                 # /api/auth  (login, logout, me)
+    board.js                # /api/board (details + connection state)
+    url.js                  # /api/url   (get/save/clear)
+  store/
+    password.js             # scrypt hashing (node:crypto)
+    users.js                # in-memory user store (seeded demo account)
+
+public/                     # frontend (no build step)
+  login.html board.html url.html
+  css/styles.css            # shared dark theme
+  js/
+    api.js                  # JSON API client
+    guard.js                # client-side route guard + logout
+    ui.js                   # DOM/UI helpers
+    login.js board.js url.js
+```
+
+- **Frontend/backend separation:** all state lives behind `/api/*`; the frontend
+  is plain ES modules served statically.
+- **Protected routes:** the server redirects unauthenticated page requests to
+  `/` and returns `401` for protected APIs. The client guard is a second layer.
+- **Session management:** signed, `httpOnly`, `SameSite=Lax` session cookie with
+  an 8-hour rolling lifetime (configurable).
+- **Input handling:** all inputs are validated and normalised server-side;
+  JSON bodies are size-limited.
+- **Security:** strict CSP, `nosniff`, `X-Frame-Options: DENY`, no `X-Powered-By`,
+  login rate limiting, and timing-safe credential checks.
+
+## Configuration
+
+All settings are optional and read from the environment (or a `.env` file).
+See `.env.example` for the full list, including `PORT`, `SESSION_SECRET`,
+`AUTH_USERNAME`/`AUTH_EMAIL`/`AUTH_PASSWORD`, `BOARD_SSID`, `BOARD_URL`, and
+`BOARD_PASSWORD_REQUIRED`.
+
+> For production, set a strong `SESSION_SECRET` and serve over HTTPS with
+> `SESSION_SECURE=true`.
+
+## Testing
+
+The app was verified end-to-end with a headless browser: login (including
+validation and the password toggle), the real board reachability workflow, URL
+validation/display/persistence/clear, logout, and protected-route redirects —
+plus confirmation that submitting a URL triggers **no** request to that URL and
+creates **no** iframe.
+
+## Extending
+
+- Swap `server/store/users.js` for a database — routes only use its exported helpers.
+- Add API endpoints under `server/routes/` and mount them in `server/index.js`.
+- Add future URL functionality in `server/routes/url.js` when the next phase begins.

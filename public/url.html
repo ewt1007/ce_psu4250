@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Enter URL · CE-PSU4250</title>
+    <link rel="stylesheet" href="/public/css/styles.css" />
+  </head>
+  <body>
+    <div class="page">
+      <header class="topbar">
+        <div class="container topbar__inner">
+          <a class="brand" href="/board">
+            <span class="brand__mark" aria-hidden="true">C</span>
+            <span class="brand__text">CE-PSU4250 <span>· Setup</span></span>
+          </a>
+          <div class="topbar__actions">
+            <span class="user-chip">
+              <span class="user-chip__avatar" data-user-avatar aria-hidden="true">?</span>
+              <span class="user-chip__name" data-user-name>User</span>
+            </span>
+            <button type="button" class="btn btn--ghost" data-action="logout">Log out</button>
+          </div>
+        </div>
+      </header>
+
+      <main class="container">
+        <nav class="stepper" aria-label="Setup progress">
+          <div class="step step--done">
+            <span class="step__num" aria-hidden="true">✓</span>
+            <span class="step__label">Sign in</span>
+          </div>
+          <span class="step__sep" aria-hidden="true"></span>
+          <div class="step step--done">
+            <span class="step__num" aria-hidden="true">✓</span>
+            <span class="step__label">Connect board</span>
+          </div>
+          <span class="step__sep" aria-hidden="true"></span>
+          <div class="step step--active">
+            <span class="step__num" aria-hidden="true">3</span>
+            <span class="step__label">Enter URL</span>
+          </div>
+        </nav>
+
+        <div class="center-wrap">
+          <section class="card card--wide" aria-labelledby="url-title">
+            <div class="card__header">
+              <span class="card__eyebrow">Step 3 of 3</span>
+              <h1 id="url-title" class="card__title">Enter a URL</h1>
+              <p class="card__subtitle">
+                Provide an address to use in a later phase. It is only validated and stored for now.
+              </p>
+            </div>
+
+            <div class="alert alert--error" id="url-alert" role="alert" aria-live="polite">
+              <span class="alert__icon" aria-hidden="true">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" /></svg>
+              </span>
+              <span data-alert-text></span>
+            </div>
+
+            <form id="url-form" novalidate>
+              <div class="field">
+                <label class="field__label" for="url-input">URL</label>
+                <div class="input-wrap">
+                  <input
+                    class="input input--mono"
+                    id="url-input"
+                    name="url"
+                    type="text"
+                    inputmode="url"
+                    autocomplete="off"
+                    autocapitalize="off"
+                    spellcheck="false"
+                    placeholder="http://192.168.42.1"
+                    aria-describedby="url-error url-hint"
+                  />
+                </div>
+                <p class="field__error" id="url-error" role="alert">
+                  <span data-error-text></span>
+                </p>
+                <p class="field__hint" id="url-hint">
+                  Include the scheme, e.g. <code>http://</code> or <code>https://</code>.
+                </p>
+              </div>
+
+              <div class="btn-row mt-1">
+                <button type="submit" class="btn btn--primary" id="submit-btn">
+                  <span class="spinner" aria-hidden="true"></span>
+                  <span class="btn__label">Submit</span>
+                </button>
+                <button type="button" class="btn btn--danger" id="clear-btn">Clear</button>
+                <button type="button" class="btn btn--ghost" id="back-btn">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12" /><polyline points="12 19 5 12 12 5" /></svg>
+                  Back
+                </button>
+              </div>
+            </form>
+
+            <div class="result" id="url-result" role="status" aria-live="polite">
+              <div class="result__label">Submitted URL</div>
+              <div class="result__value" id="url-result-value"></div>
+              <p class="result__note">
+                Stored for a future phase. Nothing is opened, requested, or navigated to.
+              </p>
+            </div>
+          </section>
+        </div>
+      </main>
+
+      <footer class="footer">
+        <div class="container">CE-PSU4250 · Google Calendar Synchronized Alarm Clock</div>
+      </footer>
+    </div>
+
+    <script type="module" src="/js/url.js"></script>
+  </body>
+</html>

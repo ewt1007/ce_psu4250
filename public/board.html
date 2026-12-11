@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Connect board · CE-PSU4250</title>
+    <link rel="stylesheet" href="/public/css/styles.css" />
+  </head>
+  <body>
+    <div class="page">
+      <header class="topbar">
+        <div class="container topbar__inner">
+          <a class="brand" href="/board">
+            <span class="brand__mark" aria-hidden="true">C</span>
+            <span class="brand__text">CE-PSU4250 <span>· Setup</span></span>
+          </a>
+          <div class="topbar__actions">
+            <span class="user-chip">
+              <span class="user-chip__avatar" data-user-avatar aria-hidden="true">?</span>
+              <span class="user-chip__name" data-user-name>User</span>
+            </span>
+            <button type="button" class="btn btn--ghost" data-action="logout">Log out</button>
+          </div>
+        </div>
+      </header>
+
+      <main class="container">
+        <nav class="stepper" aria-label="Setup progress">
+          <div class="step step--done">
+            <span class="step__num" aria-hidden="true">✓</span>
+            <span class="step__label">Sign in</span>
+          </div>
+          <span class="step__sep" aria-hidden="true"></span>
+          <div class="step step--active">
+            <span class="step__num" aria-hidden="true">2</span>
+            <span class="step__label">Connect board</span>
+          </div>
+          <span class="step__sep" aria-hidden="true"></span>
+          <div class="step">
+            <span class="step__num" aria-hidden="true">3</span>
+            <span class="step__label">Enter URL</span>
+          </div>
+        </nav>
+
+        <div class="center-wrap">
+          <section class="card card--wide" aria-labelledby="board-title">
+            <div class="card__header">
+              <span class="card__eyebrow">Step 2 of 3</span>
+              <h1 id="board-title" class="card__title">Connect to the development board</h1>
+              <p class="card__subtitle">
+                Join the board's Wi-Fi hotspot, then verify the connection before continuing.
+              </p>
+            </div>
+
+            <div class="alert alert--info" id="board-alert" role="status" aria-live="polite">
+              <span class="alert__icon" aria-hidden="true">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" /><line x1="12" y1="16" x2="12" y2="12" /><line x1="12" y1="8" x2="12.01" y2="8" /></svg>
+              </span>
+              <span data-alert-text></span>
+            </div>
+
+            <div class="ssid-row">
+              <div class="ssid-row__meta">
+                <div class="ssid-row__label">Wi-Fi hotspot (SSID)</div>
+                <div class="ssid-row__value" id="board-ssid">Loading…</div>
+              </div>
+              <span class="ssid-row__icon" aria-hidden="true">
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0" /><path d="M1.42 9a16 16 0 0 1 21.16 0" /><path d="M8.53 16.11a6 6 0 0 1 6.95 0" /><line x1="12" y1="20" x2="12.01" y2="20" /></svg>
+              </span>
+            </div>
+
+            <div class="status-card">
+              <span class="status-dot status-dot--disconnected" id="status-dot" aria-hidden="true"></span>
+              <div class="status-text">
+                <div class="status-text__label">Connection status</div>
+                <div class="status-text__value" id="status-value" data-state="disconnected">Disconnected</div>
+              </div>
+            </div>
+
+            <div class="hint-box">
+              <span class="hint-box__icon" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
+              </span>
+              <span>
+                Web pages can't change your device's Wi-Fi. Open your
+                <strong>system Wi-Fi settings</strong>, join the network below, then return here and
+                press <strong>Connect</strong>. The password is only used by you in those settings —
+                it is never sent to this server.
+              </span>
+            </div>
+
+            <form id="board-form" novalidate>
+              <div class="field">
+                <label class="field__label" for="wifi-password">
+                  Wi-Fi password <span class="text-muted">(optional)</span>
+                </label>
+                <div class="input-wrap">
+                  <input
+                    class="input input--with-affix"
+                    id="wifi-password"
+                    name="wifiPassword"
+                    type="password"
+                    autocomplete="off"
+                    spellcheck="false"
+                    placeholder="Leave blank if the hotspot is open"
+                  />
+                  <button
+                    type="button"
+                    class="affix-btn"
+                    id="toggle-wifi-password"
+                    aria-label="Show Wi-Fi password"
+                    aria-pressed="false"
+                    title="Show Wi-Fi password"
+                  >
+                    <svg data-icon="eye" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></svg>
+                    <svg data-icon="eye-off" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" /><line x1="1" y1="1" x2="23" y2="23" /></svg>
+                  </button>
+                </div>
+                <p class="field__hint">Board address: <span id="board-url" class="text-muted">—</span></p>
+              </div>
+
+              <div class="btn-row mt-1">
+                <button type="submit" class="btn btn--primary" id="connect-btn">
+                  <span class="spinner" aria-hidden="true"></span>
+                  <span class="btn__label">Connect</span>
+                </button>
+                <button type="button" class="btn btn--ghost" id="continue-btn" hidden>
+                  Continue
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" /></svg>
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      </main>
+
+      <footer class="footer">
+        <div class="container">CE-PSU4250 · Google Calendar Synchronized Alarm Clock</div>
+      </footer>
+    </div>
+
+    <script type="module" src="/js/board.js"></script>
+  </body>
+</html>

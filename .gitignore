@@ -3,6 +3,10 @@ __pycache__/
 *.py[cod]
 .venv/
 
+# Node
+node_modules/
+.npm-cache/
+
 # Secrets and local configuration
 .env
 config/credentials.json
