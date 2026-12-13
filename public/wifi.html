@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Wi-Fi priority · CE-PSU4250</title>
+    <link rel="stylesheet" href="/css/styles.css" />
+  </head>
+  <body>
+    <div class="page">
+      <header class="topbar">
+        <div class="container topbar__inner">
+          <a class="brand" href="/board">
+            <span class="brand__mark" aria-hidden="true">C</span>
+            <span class="brand__text">CE-PSU4250 <span>· Setup</span></span>
+          </a>
+          <div class="topbar__actions">
+            <span class="user-chip">
+              <span class="user-chip__avatar" data-user-avatar aria-hidden="true">?</span>
+              <span class="user-chip__name" data-user-name>User</span>
+            </span>
+            <button type="button" class="btn btn--ghost" data-action="logout">Log out</button>
+          </div>
+        </div>
+      </header>
+
+      <main class="container">
+        <nav class="stepper" aria-label="Setup progress">
+          <div class="step step--done">
+            <span class="step__num" aria-hidden="true">✓</span>
+            <span class="step__label">Sign in</span>
+          </div>
+          <span class="step__sep" aria-hidden="true"></span>
+          <div class="step step--done">
+            <span class="step__num" aria-hidden="true">✓</span>
+            <span class="step__label">Connect board</span>
+          </div>
+          <span class="step__sep" aria-hidden="true"></span>
+          <div class="step step--done">
+            <span class="step__num" aria-hidden="true">✓</span>
+            <span class="step__label">Clock address</span>
+          </div>
+          <span class="step__sep" aria-hidden="true"></span>
+          <div class="step step--done">
+            <span class="step__num" aria-hidden="true">✓</span>
+            <span class="step__label">Calendars</span>
+          </div>
+          <span class="step__sep" aria-hidden="true"></span>
+          <div class="step step--active">
+            <span class="step__num" aria-hidden="true">5</span>
+            <span class="step__label">Wi-Fi order</span>
+          </div>
+        </nav>
+
+        <div class="center-wrap">
+          <section class="card card--wide" aria-labelledby="wifi-title">
+            <div class="card__header">
+              <span class="card__eyebrow">Step 5 of 5</span>
+              <h1 id="wifi-title" class="card__title">Wi-Fi network priority</h1>
+              <p class="card__subtitle">
+                The clock tries saved networks from top to bottom. Use the arrows to change which network it prefers.
+              </p>
+            </div>
+
+            <div class="alert alert--info" id="wifi-alert" role="status" aria-live="polite">
+              <span class="alert__icon" aria-hidden="true">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" /><line x1="12" y1="16" x2="12" y2="12" /><line x1="12" y1="8" x2="12.01" y2="8" /></svg>
+              </span>
+              <span data-alert-text></span>
+            </div>
+
+            <div class="ssid-row">
+              <div class="ssid-row__meta">
+                <div class="ssid-row__label">Clock address</div>
+                <div class="ssid-row__value" id="wifi-board-url">Loading…</div>
+              </div>
+              <span class="ssid-row__icon" aria-hidden="true">
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0" /><path d="M1.42 9a16 16 0 0 1 21.16 0" /><path d="M8.53 16.11a6 6 0 0 1 6.95 0" /><line x1="12" y1="20" x2="12.01" y2="20" /></svg>
+              </span>
+            </div>
+
+            <div class="hint-box">
+              <span class="hint-box__icon" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" /></svg>
+              </span>
+              <span>
+                Applying a new order changes the priority saved by the clock's Wi-Fi service.
+                If a higher-priority network is in range, the clock may switch to it and this
+                page can briefly disconnect.
+              </span>
+            </div>
+
+            <div class="section-head">
+              <div>
+                <h2 class="section-title">Saved networks</h2>
+                <p class="section-note" id="wifi-status">Loading saved networks…</p>
+              </div>
+              <div class="section-actions">
+                <button type="button" class="btn btn--ghost btn--small" id="wifi-refresh-btn">Refresh</button>
+              </div>
+            </div>
+
+            <div class="wifi-list" id="wifi-list" aria-live="polite"></div>
+
+            <div class="btn-row mt-2">
+              <button type="button" class="btn btn--primary" id="wifi-apply-btn" disabled>
+                <span class="spinner" aria-hidden="true"></span>
+                <span class="btn__label">Apply order</span>
+              </button>
+              <button type="button" class="btn btn--ghost" id="wifi-back-btn">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12" /><polyline points="12 19 5 12 12 5" /></svg>
+                Back to calendars
+              </button>
+            </div>
+          </section>
+        </div>
+      </main>
+
+      <footer class="footer">
+        <div class="container">CE-PSU4250 · Google Calendar Synchronized Alarm Clock</div>
+      </footer>
+    </div>
+
+    <script type="module" src="/js/wifi.js"></script>
+  </body>
+</html>

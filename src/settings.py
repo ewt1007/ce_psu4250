@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import time
 from pathlib import Path
 from typing import Any, Optional
@@ -13,8 +14,13 @@ from typing import Any, Optional
 from .audio import ALARM_SOUND_NAMES
 from .clock import resolve_timezone
 
+LOG = logging.getLogger(__name__)
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CONFIG_PATH = REPO_ROOT / "config" / "settings.json"
+# Calendars added from the web app keep their secret iCal URLs here.  The file
+# is ignored by Git and written with owner-only permissions.
+LOCAL_CALENDARS_PATH = REPO_ROOT / "config" / "calendars.local.json"
 
 _TIME_PATTERN = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 _ENV_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -48,6 +54,10 @@ class CalendarSetting:
     minutes_before: int = 15
     auto_alarm: bool = True
     sound: str = "beep"
+    # True for calendars added from the web app.  They live in
+    # ``calendars.local.json`` rather than the tracked settings file, so their
+    # secret URLs are never written into ``config/settings.json``.
+    local: bool = False
 
     @property
     def event_type(self) -> Optional[str]:
@@ -105,6 +115,20 @@ class BacklightSettings:
 
 
 @dataclass(frozen=True)
+class WebSettings:
+    """The small LAN API the setup website uses to manage calendars.
+
+    It listens on the board itself.  Keeping ``enabled`` on by default means a
+    freshly deployed clock can be configured from the website without editing
+    files over SSH.
+    """
+
+    enabled: bool = True
+    host: str = "0.0.0.0"
+    port: int = 8080
+
+
+@dataclass(frozen=True)
 class Settings:
     timezone: str = "America/New_York"
     rotation: int = 90
@@ -115,6 +139,7 @@ class Settings:
     )
     buttons: ButtonSettings = field(default_factory=ButtonSettings)
     backlight: BacklightSettings = field(default_factory=BacklightSettings)
+    web: WebSettings = field(default_factory=WebSettings)
     snooze_minutes: int = 9
     summary_seconds: int = 10
     sound: bool = True
@@ -396,8 +421,148 @@ def _parse_backlight(value: Any) -> BacklightSettings:
     )
 
 
-def load_settings(path: Optional[str | Path] = None) -> Settings:
-    """Load settings from JSON, returning defaults if the file is absent."""
+def _parse_web(value: Any) -> WebSettings:
+    if value is None:
+        return WebSettings()
+    if not isinstance(value, dict):
+        raise SettingsError("'web' must be an object or null")
+
+    enabled = value.get("enabled", WebSettings.enabled)
+    if not isinstance(enabled, bool):
+        raise SettingsError("Web 'enabled' must be true or false")
+
+    host = value.get("host", WebSettings.host)
+    if not isinstance(host, str) or not host.strip():
+        raise SettingsError("Web 'host' must be an address such as 0.0.0.0")
+    host = host.strip()
+
+    port = value.get("port", WebSettings.port)
+    if not isinstance(port, int) or isinstance(port, bool):
+        raise SettingsError("Web 'port' must be an integer")
+    if not 1 <= port <= 65535:
+        raise SettingsError("Web 'port' must be between 1 and 65535")
+
+    return WebSettings(enabled=enabled, host=host, port=port)
+
+
+def _local_calendar_payload(calendar: CalendarSetting) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "name": calendar.name,
+        "minutes_before": calendar.minutes_before,
+        "auto_alarm": calendar.auto_alarm,
+        "sound": calendar.sound,
+    }
+    if calendar.url:
+        payload["url"] = calendar.url
+    elif calendar.url_env:
+        payload["url_env"] = calendar.url_env
+    return payload
+
+
+def load_local_calendars(
+    path: str | Path = LOCAL_CALENDARS_PATH,
+) -> tuple[CalendarSetting, ...]:
+    """Load calendars added from the web app, or ``()`` if none exist.
+
+    A malformed file is logged and treated as empty: a hand-edited mistake must
+    never stop the clock from booting.
+    """
+    calendar_path = Path(path)
+    if not calendar_path.exists():
+        return ()
+    try:
+        payload = json.loads(calendar_path.read_text())
+        items = payload.get("calendars") if isinstance(payload, dict) else payload
+        if not isinstance(items, list):
+            raise ValueError("expected a list of calendars")
+        parsed = _parse_calendars(items)
+    except (OSError, ValueError) as error:
+        LOG.warning(
+            "Could not load web calendars from %s: %s", calendar_path, error
+        )
+        return ()
+    return tuple(replace(calendar, local=True) for calendar in parsed)
+
+
+def save_local_calendars(
+    calendars: tuple[CalendarSetting, ...],
+    path: str | Path = LOCAL_CALENDARS_PATH,
+) -> None:
+    """Atomically save web-added calendars with owner-only permissions."""
+    calendar_path = Path(path)
+    calendar_path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "calendars": [
+            _local_calendar_payload(calendar)
+            for calendar in calendars
+            if calendar.local
+        ]
+    }
+    temporary = calendar_path.with_name(calendar_path.name + ".tmp")
+    descriptor = os.open(
+        temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600
+    )
+    with os.fdopen(descriptor, "w") as handle:
+        handle.write(json.dumps(payload, indent=2) + "\n")
+    os.chmod(temporary, 0o600)
+    os.replace(temporary, calendar_path)
+
+
+def merge_local_calendars(
+    settings: Settings, local_calendars: tuple[CalendarSetting, ...]
+) -> Settings:
+    """Append web calendars, ignoring duplicates of the tracked configuration."""
+    calendars = list(settings.calendars)
+    names = {calendar.event_type for calendar in calendars}
+    urls = {
+        url
+        for url in (calendar.resolved_url() for calendar in calendars)
+        if url
+    }
+    for calendar in local_calendars:
+        name = calendar.event_type
+        url = calendar.resolved_url()
+        if name in names:
+            LOG.warning(
+                "Ignoring web calendar '%s': that name is already configured",
+                calendar.name,
+            )
+            continue
+        if url and url in urls:
+            LOG.warning(
+                "Ignoring web calendar '%s': that feed is already configured",
+                calendar.name,
+            )
+            continue
+        calendars.append(calendar)
+        names.add(name)
+        if url:
+            urls.add(url)
+    return replace(settings, calendars=tuple(calendars))
+
+
+def calendar_public_payload(calendar: CalendarSetting) -> dict[str, Any]:
+    """Describe a calendar for the web API without exposing its secret URL."""
+    return {
+        "name": calendar.name,
+        "minutes_before": calendar.minutes_before,
+        "auto_alarm": calendar.auto_alarm,
+        "sound": calendar.sound,
+        "source": "web" if calendar.local else "config",
+        "has_url": bool(calendar.resolved_url()),
+    }
+
+
+def load_settings(
+    path: Optional[str | Path] = None,
+    local_calendars_path: Optional[str | Path] = None,
+) -> Settings:
+    """Load settings from JSON, returning defaults if the file is absent.
+
+    When ``local_calendars_path`` is given, calendars added through the web app
+    are merged into the result.  They are marked ``local=True`` so saving the
+    settings again will not copy their secret URLs into the tracked file.
+    """
     config_path = Path(path) if path is not None else DEFAULT_CONFIG_PATH
     if not config_path.exists():
         return Settings()
@@ -452,7 +617,7 @@ def load_settings(path: Optional[str | Path] = None) -> Settings:
     if not isinstance(sound, bool):
         raise SettingsError("'sound' must be true or false")
 
-    return Settings(
+    settings = Settings(
         timezone=timezone,
         rotation=rotation,
         calendars=_parse_calendars(raw.get("calendars")),
@@ -462,10 +627,16 @@ def load_settings(path: Optional[str | Path] = None) -> Settings:
         ),
         buttons=_parse_buttons(raw.get("buttons")),
         backlight=_parse_backlight(raw.get("backlight")),
+        web=_parse_web(raw.get("web")),
         snooze_minutes=snooze_minutes,
         summary_seconds=summary_seconds,
         sound=sound,
     )
+    if local_calendars_path is not None:
+        settings = merge_local_calendars(
+            settings, load_local_calendars(local_calendars_path)
+        )
+    return settings
 
 
 def settings_payload(settings: Settings) -> dict[str, Any]:
@@ -491,6 +662,9 @@ def settings_payload(settings: Settings) -> dict[str, Any]:
                 "sound": source.sound,
             }
             for source in settings.calendars
+            # Web-added calendars live in calendars.local.json, never in the
+            # tracked settings file.
+            if not source.local
         ],
         "calendar_refresh_minutes": settings.calendar_refresh_minutes,
         "default_alarm": {
@@ -516,6 +690,11 @@ def settings_payload(settings: Settings) -> dict[str, Any]:
             "night_start": settings.backlight.night_start.strftime("%H:%M"),
             "night_end": settings.backlight.night_end.strftime("%H:%M"),
             "wake_seconds": settings.backlight.wake_seconds,
+        },
+        "web": {
+            "enabled": settings.web.enabled,
+            "host": settings.web.host,
+            "port": settings.web.port,
         },
         "snooze_minutes": settings.snooze_minutes,
         "summary_seconds": settings.summary_seconds,

@@ -31,8 +31,7 @@ export function validateCredentials(body = {}) {
 
 /**
  * Validate a user-supplied URL. Only http/https URLs with a host are accepted.
- * The value is normalised via the WHATWG URL parser. Note: the URL is treated
- * purely as data — it is never requested, resolved, or navigated to.
+ * The value is normalised via the WHATWG URL parser.
  */
 export function validateUrl(value) {
   if (typeof value !== 'string') {

@@ -2,7 +2,7 @@
   "name": "ce-psu4250-webapp",
   "version": "1.0.0",
   "private": true,
-  "description": "Three-page web application: login, development-board Wi-Fi connection, and URL input.",
+  "description": "Five-page web application: login, development-board Wi-Fi connection, clock address, Google Calendar management, and Wi-Fi priority.",
   "type": "module",
   "main": "server/index.js",
   "engines": {

@@ -20,11 +20,13 @@ const el = {
   backBtn: $('#back-btn'),
   result: $('#url-result'),
   resultValue: $('#url-result-value'),
+  continueBtn: $('#continue-btn'),
 };
 
 /**
  * Validate a URL entirely on the client (mirrors the server rule).
- * The value is only parsed as data — it is never requested or navigated to.
+ * The value is stored for the calendar-management step; the server uses it to
+ * reach the clock only when the user adds or manages calendars.
  */
 function validate(raw) {
   const value = raw.trim();
@@ -47,6 +49,7 @@ function validate(raw) {
 function showResult(url) {
   el.resultValue.textContent = url;
   setVisible(el.result, Boolean(url));
+  el.continueBtn.hidden = !url;
 }
 
 async function init() {
@@ -83,7 +86,7 @@ async function init() {
       const { url } = await urlApi.save(el.input.value);
       el.input.value = url;
       showResult(url);
-      showAlert(el.alert, 'URL saved.', 'success');
+      showAlert(el.alert, 'Clock address saved.', 'success');
     } catch (error) {
       showAlert(el.alert, error.message || 'Could not save the URL.', 'error');
     } finally {
@@ -106,6 +109,10 @@ async function init() {
 
   el.backBtn.addEventListener('click', () => {
     window.location.assign('/board');
+  });
+
+  el.continueBtn.addEventListener('click', () => {
+    window.location.assign('/calendars');
   });
 }
 

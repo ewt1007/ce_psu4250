@@ -14,6 +14,7 @@ rsync -az \
     --exclude "__pycache__" \
     --exclude "*.pyc" \
     --exclude ".venv" \
+    --exclude "config/calendars.local.json" \
     "$REPO_DIR/" "$HOST:$REMOTE_DIR/"
 
 echo "Running the test suite on the board"

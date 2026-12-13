@@ -203,6 +203,49 @@ Event alarms use the flashing screen, snooze, and dismiss controls. If more
 than one alarm is due, the earliest one rings first, and the ringing screen
 shows the event name and start time.
 
+### Manage calendars from the web app
+
+The clock exposes a small LAN API that lets the setup website add Google
+Calendars without editing files over SSH. It listens on port `8080` by default:
+
+```json
+"web": {
+  "enabled": true,
+  "host": "0.0.0.0",
+  "port": 8080
+}
+```
+
+After opening the website and completing the setup pages, the **Google
+Calendars** page lists the calendars already on the clock and accepts a new
+calendar name, secret iCal URL, wake-up buffer, automatic-alarm switch, and
+sound. Adding a calendar saves it and wakes the calendar-sync thread so the new
+feed is fetched immediately.
+
+Calendars added on the web are stored in `config/calendars.local.json`, which is
+ignored by Git and written with mode `600`. Their secret URLs are never written
+to the tracked `config/settings.json` and are never returned by the API; the
+website only ever sees `has_url: true`. Calendars configured in `settings.json`
+or through `url_env` are listed as `Clock config` and cannot be removed from the
+website. A web calendar cannot reuse an existing calendar name or feed URL.
+
+The API is intentionally small:
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/calendars` | List calendars (secrets omitted), last sync time, and last error |
+| `POST` | `/api/calendars` | Add `{name, url, minutes_before, auto_alarm, sound}` |
+| `DELETE` | `/api/calendars/<name>` | Remove a calendar added on the web |
+| `POST` | `/api/calendars/sync` | Wake the sync thread for an immediate refresh |
+| `GET` | `/health` | Liveness check for the clock service |
+
+The board address saved on the website must include this port, for example
+`http://192.168.1.140:8080`. The website's Node server forwards requests to the
+clock server-side, so the browser never receives the secret iCal URL. The API
+has no separate login; keep the board on a trusted Wi-Fi network, or set
+`web.enabled` to `false` and manage `config/calendars.local.json` directly.
+Disable the API entirely with the `--no-web` command-line option.
+
 ### Alarm sounds
 
 The two 40 mm 3 W 8 Ω speakers are driven by the left and right channels of a
@@ -213,6 +256,12 @@ Built-in profiles are `beep`, `chime`, `pulse`, `rise`, `bell`, and `siren`.
 The Default Alarm and every calendar's alarm rule can choose one with a `sound` key.
 Rules without a `sound` use `beep`. The top-level `sound` boolean remains the
 master audio switch.
+
+The DAC is muted and powered down whenever no alarm is playing, so the PAM8403
+input is silent and the speakers do not hiss while the clock is idle. The alarm
+player (`ToneAlarm`) powers the DAC up just before playback and returns it to
+the muted/powered-down state when the alarm stops. The ALSA controls used are
+`DAC Playback MUTE` and `DAC Playback Power Up/Down` on the `cv182xadac` card.
 
 ### Backlight dimming
 
@@ -237,6 +286,66 @@ python3 -m src.backlight --chip pwmchip0 --channel 2 --brightness 50
 ```
 
 See `hardware/wiring.md` for the pinmux details and troubleshooting.
+
+### Wi-Fi hotspot
+
+The board keeps its normal Wi-Fi client connection (`wlan0`) and also
+broadcasts a setup hotspot (`wlan0ap`). The AIC8800 radio supports concurrent
+managed + AP mode, so the clock stays on the home network while the hotspot is
+available for first-time setup. The defaults are:
+
+| Setting | Default |
+| --- | --- |
+| SSID | `CE-PSU4250-Board` |
+| Password | `oz64clock` |
+| Board/API address | `http://192.168.42.1:8080` |
+| DHCP range | `192.168.42.10`–`192.168.42.100` |
+
+Join the hotspot from a phone or laptop, open the setup website, and use
+`http://192.168.42.1:8080` as the clock address. `dnsmasq` serves DHCP and DNS
+on `wlan0ap`, and NAT forwards client traffic through `wlan0`, so devices on the
+hotspot can still reach the internet.
+
+The hotspot settings live in `/etc/oz64-hotspot.conf` (mode `600`) and are
+created by `scripts/install_service.sh`. Edit them and restart the service:
+
+```bash
+sudoedit /etc/oz64-hotspot.conf
+sudo systemctl restart oz64-hotspot
+systemctl status oz64-hotspot
+journalctl -u oz64-hotspot -f
+```
+
+Change `HOTSPOT_SSID`, `HOTSPOT_PASSPHRASE`, or `HOTSPOT_CHANNEL` there. Set
+`HOTSPOT_PASSPHRASE=""` for an open network (not recommended). The hotspot
+service starts at boot independently of `oz64-clock.service`, and the clock API
+is reachable at `192.168.42.1:8080` because the `web` settings bind to
+`0.0.0.0`.
+
+### Wi-Fi network priority
+
+The **Wi-Fi priority** page in the setup website lists the networks saved in
+the board's `/etc/wpa_supplicant.conf` and lets you move them up or down. The
+clock tries the top network first.
+
+The clock API talks to a small root-owned helper installed as
+`/usr/local/sbin/oz64-wifi`, with a narrow sudo rule in
+`/etc/sudoers.d/oz64-wifi`. The helper uses `wpa_cli` to read the saved
+networks and set their priorities, then runs `save_config` to persist the new
+order. Before writing, it copies the current configuration to
+`/etc/wpa_supplicant.conf.oz64-backup`. The helper returns only the SSID,
+network id, priority, and current/disabled flags — it never reads or prints
+PSKs, and it can only reorder existing networks, not add or remove them.
+
+Applying a new order changes the live wpa_supplicant priorities immediately. If
+a higher-priority network is in range, the clock may switch to it and the
+website connection can briefly drop. Keep the network you want the clock to use
+at the top of the list.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/wifi` | List saved networks, highest priority first |
+| `POST` | `/api/wifi/order` | Apply `{"order": [networkId, ...]}` |
 
 ### Configuration
 
@@ -287,6 +396,11 @@ Settings live in `config/settings.json`:
     "night_end": "07:00",
     "wake_seconds": 15
   },
+  "web": {
+    "enabled": true,
+    "host": "0.0.0.0",
+    "port": 8080
+  },
   "snooze_minutes": 9,
   "summary_seconds": 10,
   "sound": true
@@ -312,6 +426,9 @@ Settings live in `config/settings.json`:
 | `backlight.night_brightness` | Night brightness, 0–100%. `0` turns the backlight off. |
 | `backlight.night_start`, `night_end` | Local `HH:MM` night window; it may cross midnight. Equal times keep the day level all day. |
 | `backlight.wake_seconds` | How long a button press restores full brightness at night; 0 disables the boost. |
+| `web.enabled` | Enables the LAN calendar-management API used by the setup website. Default `true`. |
+| `web.host` | Bind address for the API. `0.0.0.0` makes it reachable on the Wi-Fi network; `127.0.0.1` makes it local-only. |
+| `web.port` | API port, 1–65535. Default `8080`; include it in the website's board address. |
 | `snooze_minutes` | Snooze length, 1–60 minutes. |
 | `summary_seconds` | How long the post-dismiss greeting and event summary stays on screen, 0–300 seconds. `0` returns straight to the clock. |
 | `sound` | Master audio switch. `true` plays the selected alarm profile, `false` for a silent visual alarm. |
@@ -349,6 +466,7 @@ python3 -m src.main --sync-calendar   # fetch and cache the calendars once
 python3 -m src.main --no-buttons      # run the display without GPIO access
 python3 -m src.main --no-sound        # visual alarm only
 python3 -m src.main --no-backlight    # leave the PWM backlight untouched
+python3 -m src.main --no-web          # disable the LAN calendar API
 python3 -m src.main --debug           # verbose logs
 ```
 
@@ -377,6 +495,10 @@ The clock does **not** depend on an SSH session. It runs under systemd as the
 `debian` user, so closing the terminal, logging out, or disconnecting Wi-Fi has
 no effect on the display. The service is enabled at boot with `Restart=always`,
 so it also recovers on its own after a reboot or a crash.
+
+The same service starts the calendar-management API on port `8080` (controlled
+by the `web` settings block). The website reaches the board at
+`http://<board-ip>:8080`; no extra service or root port binding is required.
 
 #### Everyday service commands
 
@@ -434,10 +556,11 @@ cd /home/debian/ce_psu4250
 sudo bash scripts/install_service.sh
 ```
 
-The script writes `/etc/systemd/system/oz64-clock.service` and
-`/etc/udev/rules.d/99-oz64-gpio.rules`, reloads systemd and udev, enables the
-unit for boot, restarts it, and prints its status. Re-run it after changing GPIO
-permissions or adding users:
+The script writes `/etc/systemd/system/oz64-clock.service`,
+`/etc/udev/rules.d/99-oz64-gpio.rules`, `/usr/local/sbin/oz64-wifi`, and
+`/etc/sudoers.d/oz64-wifi`, reloads systemd and udev, enables the units for
+boot, restarts them, and prints their status. Re-run it after changing GPIO
+permissions, adding users, or updating the Wi-Fi helper:
 
 ```bash
 sudo bash scripts/install_service.sh
@@ -454,6 +577,10 @@ scripts/deploy.sh debian@192.168.1.140
 
 The default host is already `debian@192.168.1.140`, so `scripts/deploy.sh` with
 no arguments works on the current bench setup.
+
+`config/calendars.local.json` is excluded from the copy, so deploying from a
+development machine never overwrites the calendars and secret URLs added on the
+board.
 
 ### Tests
 
@@ -530,11 +657,12 @@ software is complete and stable before the end of Week 6.
 
 # Web Application
 
-A modern, responsive three-page web app for configuring the alarm clock's
+A modern, responsive five-page web app for configuring the alarm clock's
 development board. It implements a strict, sequential flow:
 
 ```
-Page 1: Login  ──►  Page 2: Connect development board  ──►  Page 3: Enter URL
+Page 1: Login ──► Page 2: Connect board ──► Page 3: Enter clock URL
+      ──► Page 4: Google Calendars ──► Page 5: Wi-Fi priority
 ```
 
 ## Quick start
@@ -553,6 +681,10 @@ npm start                 # or: npm run dev  (auto-restarts on change)
 ```
 
 Then open <http://127.0.0.1:4250>.
+
+On macOS, if the website says it cannot reach the clock but
+`curl http://<board-ip>:8080/health` works, allow your terminal (and Node) in
+**System Settings → Privacy & Security → Local Network**.
 
 **Demo account** (configurable via `.env`):
 
@@ -576,7 +708,8 @@ You can sign in with either the username or the email.
 ### Page 2 — Development board connection (`/board`)
 
 - Shows the board's Wi-Fi hotspot **SSID** and board address.
-- Optional Wi-Fi password field (client-side only — see note below).
+- Wi-Fi password field (client-side only — see note below). The default board
+  hotspot password is `oz64clock` unless changed in `/etc/oz64-hotspot.conf`.
 - Connection states: **Disconnected → Connecting → Connected / Connection failed**.
 - **Connect** performs a real reachability probe against the board address.
   The board is only considered reachable if the request actually succeeds;
@@ -587,21 +720,45 @@ You can sign in with either the username or the email.
 > **Why can't the page connect to Wi-Fi directly?** Browsers are not allowed to
 > change the device's Wi-Fi connection. The realistic workflow is: open your
 > operating system's Wi-Fi settings, join the board's hotspot, then return to
-> this page and press **Connect** to verify. The optional password is entered by
-> the user in their OS settings and is **never transmitted** to this server.
+> this page and press **Connect** to verify. The password is entered by the user
+> in their OS settings and is **never transmitted** to this server.
 
-### Page 3 — URL input (`/url`)
+### Page 3 — Clock address (`/url`)
 
-- Clearly labelled URL field with the placeholder `http://192.168.42.1`.
+- Clearly labelled URL field with the placeholder `http://192.168.42.1:8080`.
 - Client-side and server-side validation (must be a valid `http`/`https` URL).
 - Displays the submitted URL, supports editing/replacing it, and preserves it
   across navigation (stored in the session).
+- **Continue** opens the Google Calendars page once an address is saved.
 - **Clear** removes it, **Back** returns to Page 2, and **Log out** ends the session.
 
-> **URL behavior:** the URL is treated purely as data. The application never
-> opens, visits, fetches, pings, redirects to, or otherwise interacts with it,
-> does not create an API request from it, and never embeds it in an iframe. It is
-> only accepted, validated, displayed and stored for a future phase.
+> **URL behavior:** the address points at the clock's LAN API (port `8080` by
+> default). The Node server uses it, server-side, only when the user adds,
+> removes, or syncs calendars. The browser never opens or embeds it, and the
+> clock's secret iCal URLs are never returned to the browser.
+
+### Page 4 — Google Calendars (`/calendars`)
+
+- Lists the calendars currently configured on the clock, marking each as
+  **Added here** or **Clock config**.
+- Adds a calendar with a name, secret iCal URL, minutes-before buffer, automatic
+  alarm switch, and alarm sound.
+- **Remove** deletes calendars that were added through the website. Calendars
+  from `settings.json` or `url_env` stay read-only here.
+- **Sync now** asks the clock to refresh immediately; **Refresh** reloads the
+  list and shows the last sync time or error.
+- The secret iCal URL is written only to the clock's owner-only
+  `config/calendars.local.json` and is never displayed again.
+
+### Page 5 — Wi-Fi priority (`/wifi`)
+
+- Lists every Wi-Fi network saved on the clock, highest priority first.
+- Marks the currently connected network and any disabled networks.
+- Up/down arrow buttons move a network in the list; **Apply order** writes the
+  new priorities to the clock.
+- The page warns that applying a new order can make the clock roam to a
+  higher-priority network, which may briefly interrupt the website connection.
+- **Refresh** reloads the saved list; **Back to calendars** returns to Page 4.
 
 ## Architecture
 
@@ -614,22 +771,25 @@ server/                     # backend (Express)
     security.js             # security headers + Content-Security-Policy
     rateLimit.js            # login rate limiting
     validate.js             # input validation/sanitisation helpers
+  clock.js                  # shared server-side clock API proxy
   routes/
-    auth.js                 # /api/auth  (login, logout, me)
-    board.js                # /api/board (details + connection state)
-    url.js                  # /api/url   (get/save/clear)
+    auth.js                 # /api/auth      (login, logout, me)
+    board.js                # /api/board     (details + connection state)
+    url.js                  # /api/url       (get/save/clear)
+    calendars.js            # /api/calendars (proxy to the clock's LAN API)
+    wifi.js                 # /api/wifi      (list/reorder saved networks)
   store/
     password.js             # scrypt hashing (node:crypto)
     users.js                # in-memory user store (seeded demo account)
 
 public/                     # frontend (no build step)
-  login.html board.html url.html
+  login.html board.html url.html calendars.html wifi.html
   css/styles.css            # shared dark theme
   js/
     api.js                  # JSON API client
     guard.js                # client-side route guard + logout
     ui.js                   # DOM/UI helpers
-    login.js board.js url.js
+    login.js board.js url.js calendars.js wifi.js
 ```
 
 - **Frontend/backend separation:** all state lives behind `/api/*`; the frontend
@@ -640,6 +800,9 @@ public/                     # frontend (no build step)
   an 8-hour rolling lifetime (configurable).
 - **Input handling:** all inputs are validated and normalised server-side;
   JSON bodies are size-limited.
+- **Clock proxy:** `/api/calendars` and `/api/wifi` require a session, forward
+  only the expected fields to the saved board address, and keep secrets out of
+  browser responses.
 - **Security:** strict CSP, `nosniff`, `X-Frame-Options: DENY`, no `X-Powered-By`,
   login rate limiting, and timing-safe credential checks.
 
@@ -648,7 +811,8 @@ public/                     # frontend (no build step)
 All settings are optional and read from the environment (or a `.env` file).
 See `.env.example` for the full list, including `PORT`, `SESSION_SECRET`,
 `AUTH_USERNAME`/`AUTH_EMAIL`/`AUTH_PASSWORD`, `BOARD_SSID`, `BOARD_URL`, and
-`BOARD_PASSWORD_REQUIRED`.
+`BOARD_PASSWORD_REQUIRED`. `BOARD_URL` should include the clock API port, for
+example `http://192.168.42.1:8080`.
 
 > For production, set a strong `SESSION_SECRET` and serve over HTTPS with
 > `SESSION_SECURE=true`.
@@ -657,12 +821,14 @@ See `.env.example` for the full list, including `PORT`, `SESSION_SECRET`,
 
 The app was verified end-to-end with a headless browser: login (including
 validation and the password toggle), the real board reachability workflow, URL
-validation/display/persistence/clear, logout, and protected-route redirects —
-plus confirmation that submitting a URL triggers **no** request to that URL and
-creates **no** iframe.
+validation/display/persistence/clear, logout, and protected-route redirects.
+The calendar-management flow was also exercised end-to-end against the Python
+clock API: add, list, sync, remove, secret-URL redaction, and the owner-only
+local calendar file. The Python side has automated tests for the API, validation,
+storage, and sync wake-up.
 
 ## Extending
 
 - Swap `server/store/users.js` for a database — routes only use its exported helpers.
 - Add API endpoints under `server/routes/` and mount them in `server/index.js`.
-- Add future URL functionality in `server/routes/url.js` when the next phase begins.
+- Extend the clock API in `src/webapi.py` as new settings become editable online.

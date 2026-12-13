@@ -61,3 +61,15 @@ export const urlApi = {
   save: (url) => api('/api/url', { method: 'POST', body: { url } }),
   clear: () => api('/api/url', { method: 'DELETE' }),
 };
+
+export const calendarApi = {
+  list: () => api('/api/calendars'),
+  add: (calendar) => api('/api/calendars', { method: 'POST', body: calendar }),
+  remove: (name) => api(`/api/calendars/${encodeURIComponent(name)}`, { method: 'DELETE' }),
+  sync: () => api('/api/calendars/sync', { method: 'POST' }),
+};
+
+export const wifiApi = {
+  list: () => api('/api/wifi'),
+  saveOrder: (order) => api('/api/wifi/order', { method: 'POST', body: { order } }),
+};

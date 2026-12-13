@@ -19,6 +19,7 @@ import struct
 import subprocess
 import tempfile
 import threading
+import time
 import wave
 from pathlib import Path
 from typing import Optional, Sequence
@@ -32,7 +33,12 @@ SAMPLE_RATE = 16000
 # The board's ALSA "default" points at the capture-only ADC.  Name the DAC
 # explicitly so playback works without editing /etc/asound.conf.
 ALSA_DEVICE = "plughw:CARD=cv182xadac,DEV=0"
+ALSA_CARD = "cv182xadac"
+DAC_POWER_CONTROL = "DAC Playback Power Up/Down"
+DAC_MUTE_CONTROL = "DAC Playback MUTE"
 FADE_SECONDS = 0.01
+# Let the DAC settle after powering it back up before the first sample plays.
+DAC_SETTLE_SECONDS = 0.05
 DEFAULT_ALARM_SOUND = "beep"
 
 # Each pattern is a sequence of (frequency, seconds); frequency 0 is silence.
@@ -133,6 +139,73 @@ def write_alarm_wav(
     return output
 
 
+class AlsaMixer:
+    """Power the SG2000 DAC down when no alarm is playing.
+
+    The DAC is left powered up by default, which keeps the PAM8403 input
+    active and produces an audible hiss even in silence.  These two ALSA
+    controls let the clock power the DAC down between alarms and bring it back
+    up only while a tone is playing.
+    """
+
+    def __init__(
+        self,
+        card: str = ALSA_CARD,
+        command: Optional[Sequence[str]] = None,
+    ):
+        self.card = card
+        self._command = list(command) if command is not None else None
+        self._available: Optional[bool] = None
+        self._lock = threading.Lock()
+
+    def _base_command(self) -> Optional[list[str]]:
+        if self._command is not None:
+            return self._command
+        if self._available is None:
+            card_present = False
+            try:
+                card_present = self.card in Path("/proc/asound/cards").read_text()
+            except OSError:
+                pass
+            self._available = (
+                shutil.which("amixer") is not None and card_present
+            )
+        if not self._available:
+            return None
+        return ["amixer", "-q", "-c", self.card]
+
+    @property
+    def available(self) -> bool:
+        """Return whether a usable mixer command is available."""
+        return self._base_command() is not None
+
+    def _run(self, *arguments: str) -> None:
+        base = self._base_command()
+        if base is None:
+            return
+        try:
+            subprocess.run(
+                base + list(arguments),
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=2,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            # Audio is optional; never let a mixer problem stop the clock.
+            pass
+
+    def set_enabled(self, enabled: bool) -> None:
+        """Power the DAC up and unmute, or mute it and power it down."""
+        with self._lock:
+            if enabled:
+                self._run("sset", DAC_POWER_CONTROL, "on")
+                self._run("sset", DAC_MUTE_CONTROL, "off")
+            else:
+                self._run("sset", DAC_MUTE_CONTROL, "on")
+                self._run("sset", DAC_POWER_CONTROL, "off")
+
+
 class ToneAlarm:
     """Loop a generated WAV through ``aplay`` until stopped."""
 
@@ -140,6 +213,7 @@ class ToneAlarm:
         self,
         command: Optional[Sequence[str]] = None,
         wav_path: Optional[str | Path] = None,
+        mixer: Optional[AlsaMixer] = None,
     ):
         self.command = list(command) if command is not None else None
         self.wav_path = (
@@ -147,13 +221,39 @@ class ToneAlarm:
             if wav_path is not None
             else Path(tempfile.gettempdir()) / f"oz64-alarm-{os.getpid()}.wav"
         )
+        # Only touch real hardware for the default aplay command.  Tests and
+        # custom players should not run amixer as a side effect.
+        self._mixer = (
+            mixer
+            if mixer is not None
+            else (AlsaMixer() if command is None else None)
+        )
         self._thread: Optional[threading.Thread] = None
         self._process: Optional[subprocess.Popen[bytes]] = None
         self._stop = threading.Event()
         self._lock = threading.Lock()
+        self._closed = threading.Event()
+        self._playing = threading.Event()
+        self._guard_thread: Optional[threading.Thread] = None
         self._prepared_sound: Optional[str] = None
         self._sound_name: Optional[str] = None
         self._startup_warning = False
+
+        if self._mixer is not None:
+            self._mixer.set_enabled(False)
+            # The driver can restore its own defaults when the card is opened
+            # or reset.  Keep re-applying the idle state while no alarm plays.
+            if (
+                self.command is None
+                and isinstance(self._mixer, AlsaMixer)
+                and self._mixer.available
+            ):
+                self._guard_thread = threading.Thread(
+                    target=self._guard_idle_output,
+                    name="speaker-idle",
+                    daemon=True,
+                )
+                self._guard_thread.start()
 
     def _resolved_command(self) -> Optional[list[str]]:
         if self.command is not None:
@@ -189,7 +289,11 @@ class ToneAlarm:
             except OSError as error:
                 LOG.warning("Could not create alarm sound: %s", error)
                 return
+            if self._mixer is not None:
+                self._mixer.set_enabled(True)
+                time.sleep(DAC_SETTLE_SECONDS)
             self._stop.clear()
+            self._playing.set()
             self._sound_name = name
             self._thread = threading.Thread(
                 target=self._run,
@@ -198,6 +302,17 @@ class ToneAlarm:
                 daemon=True,
             )
             self._thread.start()
+
+    def _power_off(self) -> None:
+        if self._mixer is not None:
+            self._mixer.set_enabled(False)
+
+    def _guard_idle_output(self) -> None:
+        while not self._closed.is_set():
+            with self._lock:
+                if not self._playing.is_set():
+                    self._power_off()
+            self._closed.wait(5.0)
 
     def _run(self, command: list[str]) -> None:
         failures = 0
@@ -210,6 +325,8 @@ class ToneAlarm:
                 )
             except OSError as error:
                 LOG.warning("Could not start alarm sound: %s", error)
+                self._playing.clear()
+                self._power_off()
                 return
             self._process = process
 
@@ -229,11 +346,14 @@ class ToneAlarm:
                         "aplay exited with status %s; the alarm will be visual only",
                         process.returncode,
                     )
+                    self._playing.clear()
+                    self._power_off()
                     return
             self._stop.wait(0.15)
 
     def stop(self) -> None:
         self._stop.set()
+        self._playing.clear()
         process = self._process
         if process is not None and process.poll() is None:
             try:
@@ -246,9 +366,15 @@ class ToneAlarm:
         self._thread = None
         self._process = None
         self._sound_name = None
+        self._power_off()
 
     def close(self) -> None:
+        self._closed.set()
         self.stop()
+        guard = self._guard_thread
+        if guard is not None and guard.is_alive():
+            guard.join(timeout=2)
+        self._guard_thread = None
         try:
             self.wav_path.unlink()
         except OSError:

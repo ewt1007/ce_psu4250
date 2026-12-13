@@ -258,6 +258,13 @@ The clock still rings visually if `aplay`, the sound card, or the amplifier is
 missing. In that case the alarm screen flashes as usual and the log records a
 warning instead of failing.
 
+The alarm player mutes and powers down the SG2000 DAC while idle (`DAC Playback
+MUTE` and `DAC Playback Power Up/Down`), then powers it back up only while a
+tone is playing. If the speakers still hiss with the DAC powered down, the noise
+is coming from the PAM8403 or its 5 V supply; switch the amplifier's `SHDN` pin
+or its 5 V feed with a GPIO/MOSFET if you need to eliminate that residual
+noise.
+
 ### Check the stereo channels
 
 The generated alarm WAV is stereo with the same tone on both channels, and the

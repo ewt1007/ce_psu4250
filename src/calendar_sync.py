@@ -33,6 +33,7 @@ DEFAULT_TIMEOUT_SECONDS = 15
 DEFAULT_INITIAL_RETRY_SECONDS = 10
 DEFAULT_MAX_INITIAL_RETRY_SECONDS = 60
 _MAX_PERIODS = 10000
+_UTC = timezone.utc
 
 _DAY_INDEX = {
     "MO": 0,
@@ -764,54 +765,80 @@ class CalendarSync:
         )
         self.cached_events = load_calendar_cache(self.cache_path)
         self.events: tuple[Event, ...] = self.cached_events or ()
+        self.last_synced_at: Optional[datetime] = None
+        if self.cached_events is not None:
+            try:
+                self.last_synced_at = datetime.fromtimestamp(
+                    self.cache_path.stat().st_mtime, _UTC
+                )
+            except OSError:
+                self.last_synced_at = None
+        self.last_error = ""
         self._pending: Optional[tuple[Event, ...]] = None
         self._lock = threading.Lock()
+        self._refresh_lock = threading.Lock()
         self._stop = threading.Event()
+        self._wake = threading.Event()
         self._thread: Optional[threading.Thread] = None
 
-    def refresh_once(self) -> Optional[tuple[Event, ...]]:
-        now = datetime.now(self.timezone)
-        events: dict[tuple[str, datetime, datetime], Event] = {}
-        try:
-            for source in self.sources:
-                url = source.resolved_url()
-                if not url:
-                    raise ValueError(
-                        f"Calendar '{source.name}' has no resolved URL"
-                    )
-                source_events = fetch_calendar_events(
-                    url,
-                    self.timezone,
-                    now,
-                    timeout=self.timeout,
-                    event_type=source.event_type,
-                )
-                for event in source_events:
-                    # A shared event can appear in multiple calendars.  Keep
-                    # the first configured source so its event type wins.
-                    events.setdefault(
-                        (event.name, event.start, event.end), event
-                    )
-        except Exception as error:
-            # Avoid logging the secret feed URL that may be embedded in an
-            # HTTPError message.
-            LOG.warning(
-                "Calendar sync failed (%s)", type(error).__name__
-            )
-            return None
-
-        merged = tuple(
-            sorted(
-                events.values(),
-                key=lambda event: (event.start, event.end, event.name),
-            )
-        )
-        save_calendar_cache(self.cache_path, merged)
+    def set_sources(self, sources: Iterable[CalendarSetting]) -> None:
+        """Replace the calendar feeds used by the next refresh."""
         with self._lock:
-            self.events = merged
-            self._pending = merged
-        LOG.info("Calendar sync loaded %d events", len(merged))
-        return merged
+            self.sources = tuple(sources)
+
+    def request_refresh(self) -> None:
+        """Wake the background thread so it refreshes before the interval."""
+        self._wake.set()
+
+    def refresh_once(self) -> Optional[tuple[Event, ...]]:
+        with self._refresh_lock:
+            with self._lock:
+                sources = self.sources
+            now = datetime.now(self.timezone)
+            events: dict[tuple[str, datetime, datetime], Event] = {}
+            try:
+                for source in sources:
+                    url = source.resolved_url()
+                    if not url:
+                        raise ValueError(
+                            f"Calendar '{source.name}' has no resolved URL"
+                        )
+                    source_events = fetch_calendar_events(
+                        url,
+                        self.timezone,
+                        now,
+                        timeout=self.timeout,
+                        event_type=source.event_type,
+                    )
+                    for event in source_events:
+                        # A shared event can appear in multiple calendars.
+                        # Keep the first configured source so its type wins.
+                        events.setdefault(
+                            (event.name, event.start, event.end), event
+                        )
+            except Exception as error:
+                # Avoid logging the secret feed URL that may be embedded in
+                # an HTTPError message.
+                LOG.warning(
+                    "Calendar sync failed (%s)", type(error).__name__
+                )
+                self.last_error = type(error).__name__
+                return None
+
+            merged = tuple(
+                sorted(
+                    events.values(),
+                    key=lambda event: (event.start, event.end, event.name),
+                )
+            )
+            save_calendar_cache(self.cache_path, merged)
+            with self._lock:
+                self.events = merged
+                self._pending = merged
+            self.last_synced_at = datetime.now(_UTC)
+            self.last_error = ""
+            LOG.info("Calendar sync loaded %d events", len(merged))
+            return merged
 
     def take_update(self) -> Optional[tuple[Event, ...]]:
         with self._lock:
@@ -828,6 +855,13 @@ class CalendarSync:
         )
         self._thread.start()
 
+    def _wait(self, seconds: float) -> None:
+        """Sleep until the timeout or a web request asks for a refresh."""
+        if self._stop.is_set():
+            return
+        self._wake.wait(timeout=seconds)
+        self._wake.clear()
+
     def _run(self) -> None:
         # The first sync after boot is the most important one.  If the
         # network is not ready yet, retry with a short backoff instead of
@@ -838,19 +872,20 @@ class CalendarSync:
             if self.refresh_once() is not None:
                 initial_sync = False
                 retry_seconds = self.initial_retry_seconds
-                self._stop.wait(self.refresh_seconds)
+                self._wait(self.refresh_seconds)
                 continue
 
             if initial_sync:
-                self._stop.wait(retry_seconds)
+                self._wait(retry_seconds)
                 retry_seconds = min(
                     retry_seconds * 2, self.max_initial_retry_seconds
                 )
             else:
-                self._stop.wait(self.refresh_seconds)
+                self._wait(self.refresh_seconds)
 
     def stop(self) -> None:
         self._stop.set()
+        self._wake.set()
         thread = self._thread
         if thread is not None and thread.is_alive():
             thread.join(timeout=2)

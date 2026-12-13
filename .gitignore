@@ -10,6 +10,7 @@ node_modules/
 # Secrets and local configuration
 .env
 config/credentials.json
+config/calendars.local.json
 token.json
 
 # Local runtime data

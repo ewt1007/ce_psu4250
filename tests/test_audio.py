@@ -8,10 +8,47 @@ from unittest import mock
 from src.audio import (
     ALARM_SOUND_NAMES,
     ALSA_DEVICE,
+    DAC_MUTE_CONTROL,
+    DAC_POWER_CONTROL,
     SAMPLE_RATE,
+    AlsaMixer,
     ToneAlarm,
     write_alarm_wav,
 )
+
+
+class AlsaMixerTests(unittest.TestCase):
+    def test_power_on_unmutes_after_powering_up(self):
+        mixer = AlsaMixer(command=["amixer", "-c", "test"])
+        with mock.patch("src.audio.subprocess.run") as run:
+            mixer.set_enabled(True)
+        calls = [call.args[0] for call in run.call_args_list]
+        self.assertEqual(calls[0][-3:], ["sset", DAC_POWER_CONTROL, "on"])
+        self.assertEqual(calls[1][-3:], ["sset", DAC_MUTE_CONTROL, "off"])
+
+    def test_power_off_mutes_before_powering_down(self):
+        mixer = AlsaMixer(command=["amixer", "-c", "test"])
+        with mock.patch("src.audio.subprocess.run") as run:
+            mixer.set_enabled(False)
+        calls = [call.args[0] for call in run.call_args_list]
+        self.assertEqual(calls[0][-3:], ["sset", DAC_MUTE_CONTROL, "on"])
+        self.assertEqual(calls[1][-3:], ["sset", DAC_POWER_CONTROL, "off"])
+
+    def test_missing_amixer_is_a_noop(self):
+        mixer = AlsaMixer()
+        with mock.patch("src.audio.shutil.which", return_value=None), \
+                mock.patch("src.audio.subprocess.run") as run:
+            mixer.set_enabled(True)
+        run.assert_not_called()
+
+    def test_tone_alarm_powers_the_speakers_off_when_it_stops(self):
+        mixer = mock.Mock()
+        alarm = ToneAlarm(command=["true"], mixer=mixer)
+        mixer.set_enabled.assert_any_call(False)
+        alarm.stop()
+        self.assertEqual(
+            mixer.set_enabled.call_args_list[-1], mock.call(False)
+        )
 
 
 class AlarmWavTests(unittest.TestCase):

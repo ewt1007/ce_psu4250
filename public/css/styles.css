@@ -688,6 +688,263 @@ a:hover {
   color: var(--text-muted);
 }
 
+/* --- Calendar management --------------------------------------------------- */
+
+.section-title {
+  font-size: 18px;
+  font-weight: 680;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+}
+
+.section-note {
+  margin-top: 4px;
+  font-size: 12.5px;
+  color: var(--text-dim);
+}
+
+.section-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.section-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.field-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 14px;
+}
+
+.check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 2px 0 4px;
+  font-size: 14px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.check input {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  accent-color: var(--accent);
+  flex-shrink: 0;
+}
+
+.calendar-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.calendar-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 13px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+}
+
+.calendar-row__main {
+  flex: 1;
+  min-width: 0;
+}
+
+.calendar-row__title {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+
+.calendar-row__name {
+  font-size: 15px;
+  font-weight: 640;
+  word-break: break-word;
+}
+
+.calendar-row__meta {
+  margin-top: 3px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.calendar-row__locked {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  border: 1px solid transparent;
+}
+
+.badge--web {
+  color: #bfe9f7;
+  background: rgba(76, 201, 240, 0.12);
+  border-color: rgba(76, 201, 240, 0.3);
+}
+
+.badge--config {
+  color: var(--text-muted);
+  background: var(--surface-3);
+  border-color: var(--border);
+}
+
+.empty-state {
+  padding: 22px 18px;
+  text-align: center;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text-muted);
+  font-size: 13.5px;
+}
+
+.empty-state__title {
+  color: var(--text);
+  font-weight: 640;
+  margin-bottom: 4px;
+}
+
+.empty-state__note {
+  font-size: 12.5px;
+  color: var(--text-dim);
+}
+
+.btn--small {
+  padding: 8px 12px;
+  font-size: 13px;
+  border-radius: 7px;
+}
+
+/* --- Wi-Fi priority -------------------------------------------------------- */
+
+.wifi-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wifi-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+}
+
+.wifi-row__rank {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent);
+  background: var(--surface-3);
+  border: 1px solid var(--border-strong);
+}
+
+.wifi-row__body {
+  flex: 1;
+  min-width: 0;
+}
+
+.wifi-row__title {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+
+.wifi-row__name {
+  font-size: 15px;
+  font-weight: 640;
+  word-break: break-word;
+}
+
+.wifi-row__meta {
+  margin-top: 3px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.wifi-row__actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.icon-btn {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  font-family: inherit;
+  font-size: 17px;
+  line-height: 1;
+  color: var(--text);
+  background: var(--surface-3);
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  cursor: pointer;
+  transition: var(--transition);
+}
+
+.icon-btn:hover:not(:disabled) {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.icon-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+}
+
+.icon-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.badge--current {
+  color: #bbf7d0;
+  background: var(--success-bg);
+  border-color: rgba(52, 211, 153, 0.35);
+}
+
+.badge--disabled {
+  color: var(--text-dim);
+  background: var(--surface-3);
+  border-color: var(--border);
+}
+
 /* --- Divider / misc -------------------------------------------------------- */
 
 .divider {
@@ -803,6 +1060,21 @@ a:hover {
   }
   .btn-row .btn {
     min-width: 100%;
+  }
+  .field-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .calendar-row {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+  .wifi-row {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+  .wifi-row__actions {
+    width: 100%;
+    justify-content: flex-end;
   }
 }
 

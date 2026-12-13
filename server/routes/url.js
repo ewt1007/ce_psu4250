@@ -4,9 +4,9 @@ import { validateUrl } from '../middleware/validate.js';
 const router = Router();
 
 /**
- * The URL is stored as opaque data in the session so it survives navigation
- * between pages. It is intentionally never fetched, resolved, pinged, embedded
- * or navigated to anywhere in this application.
+ * The clock address is stored in the session so it survives navigation between
+ * pages. It is used server-side by the calendar-management proxy; it is never
+ * opened in the browser, embedded in an iframe, or returned with a secret.
  */
 
 /** Return the URL currently stored for this session. */

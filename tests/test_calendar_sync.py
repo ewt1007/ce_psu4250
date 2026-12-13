@@ -228,6 +228,14 @@ class CalendarCacheTests(unittest.TestCase):
                 load_calendar_cache(Path(directory) / "missing.json")
             )
 
+    def test_existing_cache_populates_last_synced_at(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "calendar.json"
+            save_calendar_cache(path, ())
+            sync = CalendarSync((), NY, path)
+            self.assertIsNotNone(sync.last_synced_at)
+            self.assertEqual(sync.last_error, "")
+
     def test_sync_merges_multiple_calendar_sources(self):
         class_events = (
             Event(
@@ -370,7 +378,7 @@ class CalendarCacheTests(unittest.TestCase):
                     sync.stop()
                 return True
 
-            with mock.patch.object(sync._stop, "wait", side_effect=fake_wait):
+            with mock.patch.object(sync, "_wait", side_effect=fake_wait):
                 sync._run()
 
         self.assertEqual(waits, [10, 20, 900])

@@ -56,6 +56,11 @@
     "night_end": "07:00",
     "wake_seconds": 15
   },
+  "web": {
+    "enabled": true,
+    "host": "0.0.0.0",
+    "port": 8080
+  },
   "snooze_minutes": 9,
   "summary_seconds": 10,
   "sound": true

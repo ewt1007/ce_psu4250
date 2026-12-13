@@ -28,6 +28,8 @@ from .settings import (
     SettingsError,
     load_settings,
 )
+from .webapi import CalendarManager, ClockWebServer
+from .wifi import WifiManager
 
 
 def _write_ppm(canvas: Canvas, path: str | Path) -> None:
@@ -110,6 +112,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="leave the display backlight alone",
     )
     parser.add_argument(
+        "--no-web",
+        action="store_true",
+        help="run without the LAN calendar-management API",
+    )
+    parser.add_argument(
         "--sync-calendar",
         action="store_true",
         help="fetch the configured calendars once, cache them, and exit",
@@ -135,8 +142,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         format="%(asctime)s %(levelname)s %(message)s",
     )
 
+    config_path = Path(args.config)
+    local_calendars_path = config_path.with_name("calendars.local.json")
     try:
-        settings = load_settings(args.config)
+        settings = load_settings(config_path, local_calendars_path)
     except SettingsError as error:
         logging.error("%s", error)
         return 2
@@ -155,11 +164,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     preview = args.snapshot is not None
     calendar_timezone = timezone or datetime.now().astimezone().tzinfo
-    calendar_sources = list(settings.calendars)
+    calendar_sources = tuple(settings.calendars)
 
     calendar_sync: Optional[CalendarSync] = None
     initial_events = ()
-    if calendar_sources:
+    # A normal run always creates the sync object, even with no calendars yet,
+    # so the web API can add the first feed without restarting the service.
+    if not preview or calendar_sources or args.sync_calendar:
         cache_path = REPO_ROOT / "data" / "calendar_events.json"
         calendar_sync = CalendarSync(
             calendar_sources,
@@ -167,27 +178,30 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             cache_path,
             refresh_seconds=settings.calendar_refresh_minutes * 60,
         )
-        if args.sync_calendar:
-            events = calendar_sync.refresh_once()
-            if events is None:
-                return 2
-            print(f"Synced {len(events)} calendar events")
-            for event in events:
-                kind = f" [{event.event_type}]" if event.event_type else ""
-                print(
-                    f"{event.start:%a %Y-%m-%d %H:%M}-"
-                    f"{event.end:%H:%M} {event.name}{kind}"
-                )
-            return 0
+
+    if args.sync_calendar:
+        if not calendar_sources:
+            logging.error(
+                "No calendar sources configured. Add entries to 'calendars'."
+            )
+            return 2
+        events = calendar_sync.refresh_once()
+        if events is None:
+            return 2
+        print(f"Synced {len(events)} calendar events")
+        for event in events:
+            kind = f" [{event.event_type}]" if event.event_type else ""
+            print(
+                f"{event.start:%a %Y-%m-%d %H:%M}-"
+                f"{event.end:%H:%M} {event.name}{kind}"
+            )
+        return 0
+
+    if not preview and calendar_sync is not None:
         cached = calendar_sync.cached_events
         initial_events = cached if cached is not None else ()
-        if not preview and not args.at:
+        if not args.at:
             calendar_sync.start()
-    elif args.sync_calendar:
-        logging.error(
-            "No calendar sources configured. Add entries to 'calendars'."
-        )
-        return 2
 
     use_sound = settings.sound and not args.no_sound and not preview
     sound = ToneAlarm() if use_sound else NullAlarmSound()
@@ -259,6 +273,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             )
 
     app: Optional[ClockApp] = None
+    web_server: Optional[ClockWebServer] = None
     try:
         app = ClockApp(
             framebuffer,
@@ -294,18 +309,52 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             logging.error("--frames must be at least 1")
             return 2
 
+        if (
+            settings.web.enabled
+            and not args.no_web
+            and not args.at
+            and not args.once
+            and args.frames is None
+        ):
+            manager = CalendarManager(
+                settings.calendars,
+                local_calendars_path,
+                on_change=app.set_calendars,
+                sync=calendar_sync,
+            )
+            try:
+                web_server = ClockWebServer(
+                    manager,
+                    host=settings.web.host,
+                    port=settings.web.port,
+                    wifi=WifiManager(),
+                )
+                web_server.start()
+                logging.info(
+                    "Calendar web API listening on %s", web_server.address
+                )
+            except OSError as error:
+                web_server = None
+                logging.warning(
+                    "Calendar web API unavailable on %s:%s: %s",
+                    settings.web.host,
+                    settings.web.port,
+                    error,
+                )
+
         if args.test_alarm:
             controller.force_ring(clock.now())
 
         logging.info(
             "Clock running: timezone=%s, rotation=%s, calendars=%s, "
-            "buttons=%s, sound=%s, backlight=%s",
+            "buttons=%s, sound=%s, backlight=%s, web=%s",
             settings.timezone or "local",
             settings.rotation,
             len(settings.calendars),
             "on" if buttons is not None else "off",
             "on" if use_sound else "off",
             "dimmed" if backlight is not None else "fixed",
+            web_server.address if web_server is not None else "off",
         )
         app.run(max_frames=frames)
         return 0
@@ -315,6 +364,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     except KeyboardInterrupt:
         return 0
     finally:
+        if web_server is not None:
+            web_server.close()
         if calendar_sync is not None:
             calendar_sync.stop()
         if app is not None:

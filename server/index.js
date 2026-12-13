@@ -10,6 +10,8 @@ import { requireAuth, requireAuthPage, redirectIfAuthenticated } from './middlew
 import authRoutes from './routes/auth.js';
 import boardRoutes from './routes/board.js';
 import urlRoutes from './routes/url.js';
+import calendarRoutes from './routes/calendars.js';
+import wifiRoutes from './routes/wifi.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.join(__dirname, '..', 'public');
@@ -51,6 +53,8 @@ app.use(
 app.use('/api/auth', authRoutes);
 app.use('/api/board', requireAuth, boardRoutes);
 app.use('/api/url', requireAuth, urlRoutes);
+app.use('/api/calendars', requireAuth, calendarRoutes);
+app.use('/api/wifi', requireAuth, wifiRoutes);
 
 // --- Pages (server-side route protection) ----------------------------------
 app.get('/', redirectIfAuthenticated, (req, res) => {
@@ -61,6 +65,18 @@ app.get('/board', requireAuthPage, (req, res) => {
 });
 app.get('/url', requireAuthPage, (req, res) => {
   res.sendFile(path.join(publicDir, 'url.html'));
+});
+app.get('/calendars', requireAuthPage, (req, res) => {
+  if (!req.session.url) {
+    return res.redirect('/url');
+  }
+  return res.sendFile(path.join(publicDir, 'calendars.html'));
+});
+app.get('/wifi', requireAuthPage, (req, res) => {
+  if (!req.session.url) {
+    return res.redirect('/url');
+  }
+  return res.sendFile(path.join(publicDir, 'wifi.html'));
 });
 
 // --- Static assets (css/js) ------------------------------------------------

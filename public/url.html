@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="dark" />
-    <title>Enter URL · CE-PSU4250</title>
+    <title>Clock address · CE-PSU4250</title>
     <link rel="stylesheet" href="/css/styles.css" />
   </head>
   <body>
@@ -39,17 +39,27 @@
           <span class="step__sep" aria-hidden="true"></span>
           <div class="step step--active">
             <span class="step__num" aria-hidden="true">3</span>
-            <span class="step__label">Enter URL</span>
+            <span class="step__label">Clock address</span>
+          </div>
+          <span class="step__sep" aria-hidden="true"></span>
+          <div class="step">
+            <span class="step__num" aria-hidden="true">4</span>
+            <span class="step__label">Calendars</span>
+          </div>
+          <span class="step__sep" aria-hidden="true"></span>
+          <div class="step">
+            <span class="step__num" aria-hidden="true">5</span>
+            <span class="step__label">Wi-Fi order</span>
           </div>
         </nav>
 
         <div class="center-wrap">
           <section class="card card--wide" aria-labelledby="url-title">
             <div class="card__header">
-              <span class="card__eyebrow">Step 3 of 3</span>
-              <h1 id="url-title" class="card__title">Enter a URL</h1>
+              <span class="card__eyebrow">Step 3 of 5</span>
+              <h1 id="url-title" class="card__title">Enter the clock address</h1>
               <p class="card__subtitle">
-                Provide an address to use in a later phase. It is only validated and stored for now.
+                The website uses this address to add and manage Google Calendars on the clock.
               </p>
             </div>
 
@@ -73,7 +83,7 @@
                     autocomplete="off"
                     autocapitalize="off"
                     spellcheck="false"
-                    placeholder="http://192.168.42.1"
+                    placeholder="http://192.168.42.1:8080"
                     aria-describedby="url-error url-hint"
                   />
                 </div>
@@ -81,28 +91,34 @@
                   <span data-error-text></span>
                 </p>
                 <p class="field__hint" id="url-hint">
-                  Include the scheme, e.g. <code>http://</code> or <code>https://</code>.
+                  Include the scheme and the clock API port, e.g.
+                  <code>http://192.168.42.1:8080</code>.
                 </p>
               </div>
 
               <div class="btn-row mt-1">
                 <button type="submit" class="btn btn--primary" id="submit-btn">
                   <span class="spinner" aria-hidden="true"></span>
-                  <span class="btn__label">Submit</span>
+                  <span class="btn__label">Save address</span>
                 </button>
                 <button type="button" class="btn btn--danger" id="clear-btn">Clear</button>
                 <button type="button" class="btn btn--ghost" id="back-btn">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12" /><polyline points="12 19 5 12 12 5" /></svg>
                   Back
                 </button>
+                <button type="button" class="btn btn--primary" id="continue-btn" hidden>
+                  Continue to calendars
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" /></svg>
+                </button>
               </div>
             </form>
 
             <div class="result" id="url-result" role="status" aria-live="polite">
-              <div class="result__label">Submitted URL</div>
+              <div class="result__label">Saved clock address</div>
               <div class="result__value" id="url-result-value"></div>
               <p class="result__note">
-                Stored for a future phase. Nothing is opened, requested, or navigated to.
+                This is the address the website uses, server-side, when you add or manage
+                calendars on the clock.
               </p>
             </div>
           </section>

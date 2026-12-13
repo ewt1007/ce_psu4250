@@ -32,8 +32,8 @@ export const config = {
 
   board: {
     ssid: process.env.BOARD_SSID || 'CE-PSU4250-Board',
-    url: process.env.BOARD_URL || 'http://192.168.42.1',
-    passwordRequired: bool(process.env.BOARD_PASSWORD_REQUIRED, false),
+    url: process.env.BOARD_URL || 'http://192.168.42.1:8080',
+    passwordRequired: bool(process.env.BOARD_PASSWORD_REQUIRED, true),
   },
 };
 

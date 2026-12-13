@@ -437,3 +437,60 @@ Began work on 3D print. Designed body and currently in the process of printing.
 - Change color scheme
 - Fonts?
 
+## Week of December 12th
+
+### Google Calendar management from the website
+
+- Added a small LAN calendar API to the clock service. It listens on port 8080
+  by default and is controlled by the new `web` settings block; `--no-web`
+  disables it.
+- The setup website now has a Google Calendars page. It lists the calendars on
+  the clock, adds a calendar with a name, secret iCal URL, minutes-before
+  buffer, automatic-alarm switch, and sound, removes calendars added on the web,
+  and can request an immediate sync.
+- Calendars added on the web are stored in `config/calendars.local.json` with
+  mode 600. The file is excluded from Git and from `scripts/deploy.sh`, and the
+  secret iCal URLs are never written to `settings.json` or returned by the API.
+- Adding a calendar updates the alarm rules, sync sources, and display without
+  restarting the service.
+- Added `src/webapi.py`, `server/routes/calendars.js`, `public/calendars.html`,
+  and automated API/storage tests. 237 tests pass locally.
+
+### Setup Wi-Fi hotspot
+
+- The AIC8800 radio supports concurrent managed + AP mode, so the board now
+  stays connected to the home Wi-Fi on `wlan0` and broadcasts
+  `CE-PSU4250-Board` on `wlan0ap`.
+- Added `scripts/hotspot_setup.sh` and `oz64-hotspot.service`. The service
+  creates the AP interface, starts hostapd, runs DHCP/DNS with dnsmasq, and
+  enables NAT through `wlan0`.
+- Hotspot settings live in `/etc/oz64-hotspot.conf` (mode 600): SSID, password,
+  channel, address, DHCP range, and uplink. Default address is
+  `192.168.42.1`; default password is `oz64clock`.
+- The hotspot starts at boot independently of the clock, so it can be used for
+  first-time setup even if the board has no known Wi-Fi network yet.
+
+### Idle speaker muting
+
+- The speakers were hissing whenever the alarm was not playing. The SG2000 DAC
+  now gets muted and powered down while idle, and the alarm player powers it
+  back up only for the duration of the tone.
+- Added the `AlsaMixer` helper around the `DAC Playback MUTE` and
+  `DAC Playback Power Up/Down` controls. It is a no-op when `amixer` or the
+  card is unavailable, so the clock still works on a dev machine.
+- Added tests for the mute/power ordering, missing-`amixer` behavior, and
+  returning the mixer to idle when the alarm stops.
+
+### Wi-Fi priority page
+
+- Added a fifth setup page that lists the Wi-Fi networks saved on the clock and
+  lets the user move them up or down with arrows. Applying the order writes new
+  wpa_supplicant priorities and saves the config.
+- Added `scripts/wifi_manager.py`, installed as `/usr/local/sbin/oz64-wifi` with
+  a narrow sudoers rule. The helper can only list saved networks and reorder
+  existing ones; it never exposes PSKs or adds/removes networks.
+- The helper backs up the config to `/etc/wpa_supplicant.conf.oz64-backup`
+  before saving and returns only SSID, id, priority, and flags.
+- Added the clock API endpoints `GET /api/wifi` and `POST /api/wifi/order`, the
+  website proxy routes, the Wi-Fi priority page, and tests.
+

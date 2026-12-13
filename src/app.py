@@ -38,7 +38,12 @@ from .event_filter import auto_alarm_keys, event_alarm_is_enabled
 from .events import Event, events_in_window, find_event
 from .font import GLYPH_HEIGHT, text_width, truncate_text
 from .scheduler import scheduled_default_alarm, scheduled_event_alarms
-from .settings import Settings, DefaultAlarmSetting, save_settings
+from .settings import (
+    CalendarSetting,
+    Settings,
+    DefaultAlarmSetting,
+    save_settings,
+)
 
 LOG = logging.getLogger(__name__)
 
@@ -299,6 +304,11 @@ class ClockApp:
 
     def _apply_calendar_events(self, events: Sequence[Event]) -> None:
         """Replace calendar events while preserving manual alarm overrides."""
+        allowed = {
+            calendar.event_type
+            for calendar in self.settings.calendars
+            if calendar.event_type is not None
+        }
         overrides = {
             event.key: event.alarm_enabled
             for event in self.events
@@ -309,6 +319,7 @@ class ClockApp:
             if event.key in overrides
             else event
             for event in events
+            if event.event_type in allowed
         )
 
     def _default_alarm_setting(self) -> DefaultAlarmSetting:
@@ -1396,6 +1407,26 @@ class ClockApp:
         self._enter_manual_alarm(moment)
         self._render_manual_alarm(moment)
         return self.canvas
+
+    def set_calendars(self, calendars: Sequence[CalendarSetting]) -> None:
+        """Apply calendars added or removed from the web app immediately."""
+        calendars = tuple(calendars)
+        self.settings = replace(self.settings, calendars=calendars)
+        if self.alarm is not None:
+            self.alarm.settings = replace(
+                self.alarm.settings, calendars=calendars
+            )
+        if self.calendar_sync is not None:
+            self.calendar_sync.set_sources(calendars)
+        allowed = {
+            calendar.event_type
+            for calendar in calendars
+            if calendar.event_type is not None
+        }
+        self.events = tuple(
+            event for event in self.events if event.event_type in allowed
+        )
+        LOG.info("Calendar sources updated: %d configured", len(calendars))
 
     def reload_buttons(self) -> None:
         """Re-open the GPIO buttons, clearing any stuck debounce state."""

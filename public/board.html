@@ -39,14 +39,24 @@
           <span class="step__sep" aria-hidden="true"></span>
           <div class="step">
             <span class="step__num" aria-hidden="true">3</span>
-            <span class="step__label">Enter URL</span>
+            <span class="step__label">Clock address</span>
+          </div>
+          <span class="step__sep" aria-hidden="true"></span>
+          <div class="step">
+            <span class="step__num" aria-hidden="true">4</span>
+            <span class="step__label">Calendars</span>
+          </div>
+          <span class="step__sep" aria-hidden="true"></span>
+          <div class="step">
+            <span class="step__num" aria-hidden="true">5</span>
+            <span class="step__label">Wi-Fi order</span>
           </div>
         </nav>
 
         <div class="center-wrap">
           <section class="card card--wide" aria-labelledby="board-title">
             <div class="card__header">
-              <span class="card__eyebrow">Step 2 of 3</span>
+              <span class="card__eyebrow">Step 2 of 5</span>
               <h1 id="board-title" class="card__title">Connect to the development board</h1>
               <p class="card__subtitle">
                 Join the board's Wi-Fi hotspot, then verify the connection before continuing.
@@ -85,15 +95,16 @@
               <span>
                 Web pages can't change your device's Wi-Fi. Open your
                 <strong>system Wi-Fi settings</strong>, join the network below, then return here and
-                press <strong>Connect</strong>. The password is only used by you in those settings —
-                it is never sent to this server.
+                press <strong>Connect</strong>. The default hotspot password is
+                <strong>oz64clock</strong> unless changed on the board. The password is only used
+                by you in those settings — it is never sent to this server.
               </span>
             </div>
 
             <form id="board-form" novalidate>
               <div class="field">
                 <label class="field__label" for="wifi-password">
-                  Wi-Fi password <span class="text-muted">(optional)</span>
+                  Wi-Fi password
                 </label>
                 <div class="input-wrap">
                   <input
@@ -103,7 +114,7 @@
                     type="password"
                     autocomplete="off"
                     spellcheck="false"
-                    placeholder="Leave blank if the hotspot is open"
+                    placeholder="Password configured on the board"
                   />
                   <button
                     type="button"
