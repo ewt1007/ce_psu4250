@@ -108,11 +108,11 @@ async function init() {
   });
 
   el.backBtn.addEventListener('click', () => {
-    window.location.assign('/board');
+    window.location.assign('/dashboard');
   });
 
   el.continueBtn.addEventListener('click', () => {
-    window.location.assign('/calendars');
+    window.location.assign('/dashboard');
   });
 }
 

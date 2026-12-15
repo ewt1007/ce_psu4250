@@ -13,6 +13,7 @@ from src.settings import (
     Settings,
     SettingsError,
     load_settings,
+    sync_night_times,
     parse_time,
     save_settings,
     settings_payload,
@@ -156,7 +157,7 @@ class SettingsTests(unittest.TestCase):
                     {
                         "name": "Class",
                         "url_env": "CLASS_URL",
-                        "sound": "nope",
+                        "sound": "!!!",
                     }
                 ]
             },
@@ -179,6 +180,66 @@ class SettingsTests(unittest.TestCase):
             self.assertEqual(
                 source.resolved_url(), "https://example.com/c.ics"
             )
+
+    def test_audio_volume_and_font_are_loaded(self):
+        payload = {"audio_volume": 40, "font": "Wide"}
+        with tempfile.TemporaryDirectory() as directory:
+            settings = load_settings(self._write(directory, payload))
+        self.assertEqual(settings.audio_volume, 40)
+        self.assertEqual(settings.font, "wide")
+
+    def test_invalid_audio_volume_and_font_are_rejected(self):
+        payloads = (
+            {"audio_volume": -1},
+            {"audio_volume": 101},
+            {"audio_volume": True},
+            {"audio_volume": "50"},
+            {"font": "comic"},
+            {"font": 3},
+        )
+        for payload in payloads:
+            with self.subTest(payload=payload):
+                with tempfile.TemporaryDirectory() as directory:
+                    with self.assertRaises(SettingsError):
+                        load_settings(self._write(directory, payload))
+
+    def test_location_and_night_auto_are_loaded_and_synced(self):
+        payload = {
+            "timezone": "America/New_York",
+            "latitude": 40.7128,
+            "longitude": -74.006,
+            "night_auto": True,
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            settings = load_settings(self._write(directory, payload))
+        self.assertEqual(settings.latitude, 40.7128)
+        self.assertEqual(settings.longitude, -74.006)
+        self.assertTrue(settings.night_auto)
+        synced = sync_night_times(settings)
+        self.assertNotEqual(synced.backlight.night_start, time(22, 0))
+        self.assertNotEqual(synced.backlight.night_end, time(7, 0))
+        night_auto_off = Settings(
+            timezone="America/New_York",
+            latitude=40.7128,
+            longitude=-74.006,
+            night_auto=False,
+        )
+        self.assertEqual(
+            sync_night_times(night_auto_off).backlight.night_start,
+            time(22, 0),
+        )
+
+    def test_invalid_location_is_rejected(self):
+        for payload in (
+            {"latitude": 91},
+            {"longitude": -181},
+            {"latitude": "40"},
+            {"night_auto": 1},
+        ):
+            with self.subTest(payload=payload):
+                with tempfile.TemporaryDirectory() as directory:
+                    with self.assertRaises(SettingsError):
+                        load_settings(self._write(directory, payload))
 
     def test_default_alarm_defaults_to_disabled_0730(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -222,7 +283,7 @@ class SettingsTests(unittest.TestCase):
             {"default_alarm": {"time": "7:30"}},
             {"default_alarm": {"time": "07:60"}},
             {"default_alarm": {"time": "07:30", "enabled": 1}},
-            {"default_alarm": {"time": "07:30", "sound": "nope"}},
+            {"default_alarm": {"time": "07:30", "sound": "!!!"}},
             {"default_alarm": {"time": "07:30", "sound": 1}},
         )
         for payload in payloads:
@@ -399,15 +460,6 @@ class SettingsTests(unittest.TestCase):
         original = Settings(
             timezone="America/New_York",
             rotation=270,
-            calendars=(
-                CalendarSetting(
-                    name="Class",
-                    url_env="CLASS_CALENDAR_URL",
-                    minutes_before=45,
-                    auto_alarm=True,
-                    sound="chime",
-                ),
-            ),
             calendar_refresh_minutes=30,
             default_alarm=DefaultAlarmSetting(
                 at=time(6, 45), enabled=True, sound="bell"
@@ -454,19 +506,11 @@ class SettingsTests(unittest.TestCase):
         self.assertNotIn("skip_date", payload)
         self.assertNotIn("event_alarms", payload)
         self.assertNotIn("calendar_url", payload)
-        self.assertEqual(
-            payload["calendars"],
-            [
-                {
-                    "name": "Class",
-                    "url_env": "CLASS_CALENDAR_URL",
-                    "minutes_before": 45,
-                    "auto_alarm": True,
-                    "sound": "bell",
-                }
-            ],
-        )
+        # All calendars now live in calendars.local.json, not settings.json.
+        self.assertNotIn("calendars", payload)
         self.assertEqual(payload["calendar_refresh_minutes"], 15)
+        self.assertEqual(payload["audio_volume"], 75)
+        self.assertEqual(payload["font"], "classic")
         self.assertEqual(
             payload["default_alarm"],
             {"time": "06:45", "enabled": True, "sound": "chime"},

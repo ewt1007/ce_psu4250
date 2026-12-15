@@ -12,6 +12,8 @@ import boardRoutes from './routes/board.js';
 import urlRoutes from './routes/url.js';
 import calendarRoutes from './routes/calendars.js';
 import wifiRoutes from './routes/wifi.js';
+import soundRoutes from './routes/sounds.js';
+import settingsRoutes from './routes/settings.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.join(__dirname, '..', 'public');
@@ -55,10 +57,15 @@ app.use('/api/board', requireAuth, boardRoutes);
 app.use('/api/url', requireAuth, urlRoutes);
 app.use('/api/calendars', requireAuth, calendarRoutes);
 app.use('/api/wifi', requireAuth, wifiRoutes);
+app.use('/api/sounds', requireAuth, soundRoutes);
+app.use('/api/settings', requireAuth, settingsRoutes);
 
 // --- Pages (server-side route protection) ----------------------------------
 app.get('/', redirectIfAuthenticated, (req, res) => {
   res.sendFile(path.join(publicDir, 'login.html'));
+});
+app.get('/dashboard', requireAuthPage, (req, res) => {
+  res.sendFile(path.join(publicDir, 'dashboard.html'));
 });
 app.get('/board', requireAuthPage, (req, res) => {
   res.sendFile(path.join(publicDir, 'board.html'));
@@ -66,17 +73,40 @@ app.get('/board', requireAuthPage, (req, res) => {
 app.get('/url', requireAuthPage, (req, res) => {
   res.sendFile(path.join(publicDir, 'url.html'));
 });
+function clockPage(file) {
+  return (req, res) => {
+    if (!req.session.url) {
+      return res.redirect('/url');
+    }
+    return res.sendFile(path.join(publicDir, file));
+  };
+}
+
+app.get('/settings', requireAuthPage, (req, res) => {
+  res.sendFile(path.join(publicDir, 'settings.html'));
+});
+app.get('/settings/general', requireAuthPage, clockPage('settings-general.html'));
+app.get('/settings/display', requireAuthPage, clockPage('settings-display.html'));
+app.get('/settings/alarms', requireAuthPage, clockPage('settings-alarms.html'));
+app.get('/settings/calendars', requireAuthPage, clockPage('calendars.html'));
+app.get('/settings/calendars/add', requireAuthPage, clockPage('calendar-add.html'));
+app.get('/settings/calendars/edit', requireAuthPage, clockPage('calendar-edit.html'));
+app.get('/settings/wifi', requireAuthPage, clockPage('wifi.html'));
+app.get('/settings/wifi/add', requireAuthPage, clockPage('wifi-add.html'));
+
+// Legacy page URLs redirect into the Settings hub pages.
 app.get('/calendars', requireAuthPage, (req, res) => {
-  if (!req.session.url) {
-    return res.redirect('/url');
-  }
-  return res.sendFile(path.join(publicDir, 'calendars.html'));
+  return res.redirect('/settings/calendars');
 });
 app.get('/wifi', requireAuthPage, (req, res) => {
-  if (!req.session.url) {
-    return res.redirect('/url');
-  }
-  return res.sendFile(path.join(publicDir, 'wifi.html'));
+  return res.redirect('/settings/wifi');
+});
+app.get('/alarms', requireAuthPage, (req, res) => {
+  if (!req.session.url) return res.redirect('/url');
+  return res.redirect('/settings/alarms');
+});
+app.get('/audio', requireAuthPage, (req, res) => {
+  return res.redirect('/settings/alarms');
 });
 
 // --- Static assets (css/js) ------------------------------------------------

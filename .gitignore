@@ -20,3 +20,9 @@ data/
 # Editor and operating-system files
 .DS_Store
 .vscode/
+
+# Imported alarm sounds
+media/sounds/custom/
+
+# Website local state
+config/webapp.local.json

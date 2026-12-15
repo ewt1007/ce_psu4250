@@ -2,16 +2,27 @@
  * Thin JSON API client. Always sends the session cookie and normalises errors
  * into an Error with `.status` and `.data`.
  */
-export async function api(path, { method = 'GET', body, signal } = {}) {
+export async function api(path, { method = 'GET', body, signal, headers = {} } = {}) {
   const options = {
     method,
     credentials: 'same-origin',
-    headers: { Accept: 'application/json' },
+    headers: { Accept: 'application/json', ...headers },
   };
 
   if (body !== undefined) {
-    options.headers['Content-Type'] = 'application/json';
-    options.body = JSON.stringify(body);
+    const rawBody =
+      (typeof Blob !== 'undefined' && body instanceof Blob) ||
+      (typeof ArrayBuffer !== 'undefined' &&
+        (body instanceof ArrayBuffer || ArrayBuffer.isView(body))) ||
+      typeof body === 'string';
+    if (rawBody) {
+      options.body = body;
+    } else {
+      if (!options.headers['Content-Type']) {
+        options.headers['Content-Type'] = 'application/json';
+      }
+      options.body = JSON.stringify(body);
+    }
   }
   if (signal) options.signal = signal;
 
@@ -65,11 +76,30 @@ export const urlApi = {
 export const calendarApi = {
   list: () => api('/api/calendars'),
   add: (calendar) => api('/api/calendars', { method: 'POST', body: calendar }),
+  update: (name, calendar) => api(`/api/calendars/${encodeURIComponent(name)}`, { method: 'PUT', body: calendar }),
   remove: (name) => api(`/api/calendars/${encodeURIComponent(name)}`, { method: 'DELETE' }),
   sync: () => api('/api/calendars/sync', { method: 'POST' }),
 };
 
 export const wifiApi = {
   list: () => api('/api/wifi'),
+  add: (ssid, password) => api('/api/wifi/add', { method: 'POST', body: { ssid, password } }),
   saveOrder: (order) => api('/api/wifi/order', { method: 'POST', body: { order } }),
+};
+
+export const settingsApi = {
+  get: () => api('/api/settings'),
+  update: (settings) => api('/api/settings', { method: 'POST', body: settings }),
+};
+
+export const soundApi = {
+  list: () => api('/api/sounds'),
+  upload: (name, file) =>
+    api(`/api/sounds?name=${encodeURIComponent(name)}`, {
+      method: 'POST',
+      body: file,
+      headers: { 'Content-Type': file.type || 'audio/mpeg' },
+    }),
+  remove: (name) => api(`/api/sounds/${encodeURIComponent(name)}`, { method: 'DELETE' }),
+  test: (name) => api(`/api/sounds/${encodeURIComponent(name)}/test`, { method: 'POST' }),
 };

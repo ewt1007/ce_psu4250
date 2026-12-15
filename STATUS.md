@@ -456,6 +456,90 @@ Began work on 3D print. Designed body and currently in the process of printing.
 - Added `src/webapi.py`, `server/routes/calendars.js`, `public/calendars.html`,
   and automated API/storage tests. 237 tests pass locally.
 
+### Unified calendar storage
+
+- Moved all calendars into the gitignored `config/calendars.local.json`
+  (mode 600), including calendars previously listed in `settings.json`.
+- Calendar metadata now stores only `url_env` names. Secret iCal URLs live only
+  in `/etc/oz64-clock.env` on the clock, which is excluded from Git and from
+  local deployment copies.
+- Adding or removing a calendar through the web API updates both
+  `calendars.local.json` and the clock env file without storing URLs in
+  `calendars.local.json` or `settings.json`.
+
+### Board connection network selection
+
+- The board connection page now has a **Connect over** selector. It defaults
+  to the board hotspot and lists any networks saved in the clock's Wi-Fi
+  priority page (read from the clock's `/api/wifi` endpoint).
+- If the board has no saved networks or is not reachable from the website yet,
+  the hotspot remains the only option.
+- The website session stores only the selected network name; passwords and
+  full saved-network records stay on the board.
+
+### Reliable imported MP3 playback and test duration rules
+
+- Resampled playback to 16 kHz in `mpg123` so imported 44.1 kHz MP3 files play
+  on the SG2000 DAC instead of failing with mpg123 status 133.
+- Test playback now measures the MP3 duration with `ffprobe` (with a frame
+  parser fallback): sounds shorter than 5 seconds loop until at least 5
+  seconds total, while longer sounds play once in full.
+- The test API returns the actual playback duration and the button stays in
+  its playing state for that duration.
+
+### Settings hub, dedicated setting pages, sunrise/sunset, calendar editing
+
+- Restructured Settings into a hub with dedicated pages: General, Display,
+  Alarms, Calendars, Wi-Fi, Clock address, and Board connection.
+- General settings now include latitude/longitude (with browser geolocation).
+  Display night start/end can sync automatically to locally calculated
+  sunrise/sunset times for that location and timezone.
+- Calendars page now shows only the clock's calendars, with a + button beside
+  Refresh/Sync opening a separate add form and an Edit button per calendar
+  (name, minutes-before, automatic alarm, sound; URL stays hidden/unchanged).
+- Wi-Fi page follows the same pattern: list/reorder only, with + opening a
+  separate add-network form.
+- Added `PUT /api/calendars/<name>` for metadata-only calendar edits and
+  extended `GET/POST /api/settings` with location/night-auto fields.
+
+### General settings page and live clock settings
+
+- Added a single **Settings** page (`/settings`) with collapsible sections:
+  General (timezone, snooze, audio volume), Display (day/night brightness,
+  night dimming toggle, night schedule, wake boost, font type), and Alarms
+  (default alarm time/enabled/sound plus the full MP3 library).
+- Added clock API `GET/POST /api/settings` and website proxy. Changes validate
+  and save to `config/settings.json`, then apply live to the running clock:
+  timezone, snooze, volume via the ALSA DAC mixer, font, default alarm, and
+  backlight schedule/brightness.
+- Added `audio_volume` and `font` fields to settings and four bitmap font
+  styles (`classic`, `compact`, `wide`, `bold`).
+- Existing `/alarms` and `/audio` links now redirect to `/settings#alarms`;
+  Dashboard and top navigation point to Settings.
+
+### Alarms page and sound test playback
+
+- Renamed the audio page and navigation to **Alarms** (`/alarms`); `/audio`
+  redirects to `/alarms`.
+- Added a **Test** button next to every built-in and imported alarm sound that
+  asks the clock to play that MP3 through its speaker for 5 seconds, using a
+  dedicated `SoundPreview` timer that replaces any previous preview.
+- Added clock API `POST /api/sounds/<name>/test` and website proxy route.
+
+### Dashboard, audio page, and MP3 alarm sounds
+
+- The website now opens a dashboard after connecting to the board, with direct
+  links and shared top navigation to Clock address, Google Calendars, Alarm
+  sounds, Wi-Fi priority, and Board connection.
+- Added an Alarm sounds page (`/audio`) that lists built-in and imported
+  sounds, validates and imports MP3 files (max 10 MB), and removes unused
+  imported sounds.
+- All alarm sounds are now stored as MP3 files: six built-ins under
+  `media/sounds/` and imported sounds under gitignored `media/sounds/custom/`.
+  The clock plays them with `mpg123`; WAV generation at runtime was removed.
+- Added `/api/sounds` to the clock LAN API and website proxy, and the calendars
+  page now populates its alarm-sound dropdown from the clock's MP3 library.
+
 ### Setup Wi-Fi hotspot
 
 - The AIC8800 radio supports concurrent managed + AP mode, so the board now
@@ -480,6 +564,18 @@ Began work on 3D print. Designed body and currently in the process of printing.
   card is unavailable, so the clock still works on a dev machine.
 - Added tests for the mute/power ordering, missing-`amixer` behavior, and
   returning the mixer to idle when the alarm stops.
+
+### Wi-Fi page: add networks
+
+- Renamed the Wi-Fi priority page to **Wi-Fi** throughout the website and
+  removed backend priority numbers from the UI.
+- Added an **Add a Wi-Fi network** form (SSID and password) on `/wifi`; the
+  password is sent directly to the board and is not stored by the website.
+- Extended `scripts/wifi_manager.py` (`oz64-wifi`) with an `add` action using
+  `wpa_cli add_network`/`set_network`/`save_config`; newly added networks are
+  appended at the bottom of the saved list.
+- Added `POST /api/wifi/add` to the clock API and website proxy, plus helper,
+  API, and UI tests.
 
 ### Wi-Fi priority page
 

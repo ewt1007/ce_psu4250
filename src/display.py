@@ -17,7 +17,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Sequence
 
-from .font import GLYPH_HEIGHT, GLYPH_WIDTH, GLYPH_SPACING, glyph, text_width
+from .font import (
+    GLYPH_HEIGHT,
+    GLYPH_WIDTH,
+    GLYPH_SPACING,
+    font_extra_pixels,
+    glyph,
+    glyph_advance,
+    normalize_font,
+    text_width,
+)
 
 
 class DisplayError(RuntimeError):
@@ -175,10 +184,14 @@ class Canvas:
         text: str,
         scale: int,
         color: int,
+        font: str = "classic",
     ) -> None:
-        """Draw text with the built-in 5x7 font."""
+        """Draw text with the built-in 5x7 bitmap font."""
         if scale <= 0:
             raise ValueError("Text scale must be positive")
+        style = normalize_font(font)
+        extra = font_extra_pixels(style)
+        advance = glyph_advance(style, scale)
         cursor = x
         for character in text:
             rows = glyph(character)
@@ -192,7 +205,15 @@ class Canvas:
                             scale,
                             color,
                         )
-            cursor += (GLYPH_WIDTH + GLYPH_SPACING) * scale
+                        if extra:
+                            self.fill_rect(
+                                cursor + column_index * scale + scale,
+                                y + row_index * scale,
+                                1,
+                                scale,
+                                color,
+                            )
+            cursor += advance
 
     def draw_text_centered(
         self,
@@ -200,9 +221,10 @@ class Canvas:
         text: str,
         scale: int,
         color: int,
+        font: str = "classic",
     ) -> None:
-        x = (self.width - text_width(text, scale)) // 2
-        self.draw_text(x, y, text, scale, color)
+        x = (self.width - text_width(text, scale, font)) // 2
+        self.draw_text(x, y, text, scale, color, font=font)
 
     def dirty_regions(self) -> list[Rect]:
         """Return merged, clipped regions changed since the last refresh."""

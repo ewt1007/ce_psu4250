@@ -16,6 +16,6 @@ export function requireAuthPage(req, res, next) {
 
 /** Redirect already-authenticated users away from the login page. */
 export function redirectIfAuthenticated(req, res, next) {
-  if (req.session && req.session.user) return res.redirect('/board');
+  if (req.session && req.session.user) return res.redirect('/dashboard');
   return next();
 }

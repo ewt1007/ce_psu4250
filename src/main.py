@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -11,7 +12,7 @@ from typing import Optional, Sequence
 
 from .alarm import AlarmController, NullAlarmSound
 from .app import ClockApp
-from .audio import ToneAlarm
+from .audio import SoundPreview, ToneAlarm
 from .backlight import (
     BacklightError,
     BacklightSchedule,
@@ -19,6 +20,7 @@ from .backlight import (
     brightness_for_time,
 )
 from .buttons import Button, ButtonError, open_button_reader
+from .calendar_env import DEFAULT_CALENDAR_ENV_PATH
 from .calendar_sync import CalendarSync
 from .clock import Clock, FixedClock, resolve_timezone
 from .display import Canvas, DisplayError, FramebufferDevice, swap_red_blue
@@ -27,8 +29,10 @@ from .settings import (
     REPO_ROOT,
     SettingsError,
     load_settings,
+    sync_night_times,
 )
-from .webapi import CalendarManager, ClockWebServer
+from .sounds import SoundLibrary
+from .webapi import CalendarManager, ClockWebServer, SettingsManager
 from .wifi import WifiManager
 
 
@@ -144,11 +148,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     config_path = Path(args.config)
     local_calendars_path = config_path.with_name("calendars.local.json")
+    calendar_env_path = Path(
+        os.environ.get(
+            "OZ64_CLOCK_ENV_FILE", str(DEFAULT_CALENDAR_ENV_PATH)
+        )
+    )
     try:
         settings = load_settings(config_path, local_calendars_path)
     except SettingsError as error:
         logging.error("%s", error)
         return 2
+    settings = sync_night_times(settings)
 
     timezone = resolve_timezone(settings.timezone)
     clock: Clock | FixedClock = Clock(timezone)
@@ -204,7 +214,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             calendar_sync.start()
 
     use_sound = settings.sound and not args.no_sound and not preview
-    sound = ToneAlarm() if use_sound else NullAlarmSound()
+    sound_library = SoundLibrary()
+    sound = (
+        ToneAlarm(sounds=sound_library)
+        if use_sound
+        else NullAlarmSound()
+    )
+    if isinstance(sound, ToneAlarm):
+        sound.set_volume(settings.audio_volume)
+    sound_preview: Optional[SoundPreview] = (
+        SoundPreview(sounds=sound_library) if use_sound else None
+    )
+    if sound_preview is not None:
+        sound_preview.set_volume(settings.audio_volume)
     controller = AlarmController(
         settings,
         sound=sound,
@@ -319,8 +341,25 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             manager = CalendarManager(
                 settings.calendars,
                 local_calendars_path,
+                env_path=calendar_env_path,
+                sounds=sound_library,
                 on_change=app.set_calendars,
                 sync=calendar_sync,
+            )
+
+            def apply_clock_settings(updated_settings):
+                if hasattr(sound, "set_volume"):
+                    sound.set_volume(updated_settings.audio_volume)
+                if sound_preview is not None:
+                    sound_preview.set_volume(updated_settings.audio_volume)
+                app.apply_settings(updated_settings)
+
+            settings_manager = SettingsManager(
+                Path(args.config),
+                settings,
+                sounds=sound_library,
+                on_change=apply_clock_settings,
+                settings_provider=lambda: app.settings,
             )
             try:
                 web_server = ClockWebServer(
@@ -328,6 +367,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     host=settings.web.host,
                     port=settings.web.port,
                     wifi=WifiManager(),
+                    sound_preview=sound_preview,
+                    settings_manager=settings_manager,
                 )
                 web_server.start()
                 logging.info(
@@ -366,6 +407,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     finally:
         if web_server is not None:
             web_server.close()
+        if sound_preview is not None:
+            sound_preview.close()
         if calendar_sync is not None:
             calendar_sync.stop()
         if app is not None:

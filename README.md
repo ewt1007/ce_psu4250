@@ -46,7 +46,7 @@ button test are in `hardware/wiring.md`.
 
 When an alarm fires, the whole screen changes to a flashing deep-red alarm
 display with the time, the alarm label, and the button prompts. The generated
-two-beep tone loops through `aplay` until a button is pressed. Snoozing shows a
+built-in `beep` MP3 loops through `mpg123` until a button is pressed. Snoozing shows a
 short confirmation and puts `SNOOZED HH:MM` in the next-alarm panel. Dismissing
 (green or blue while ringing) replaces the clock for `summary_seconds` with a
 greeting, the date, and today's event list, then returns to the normal clock.
@@ -83,25 +83,29 @@ calendars configured, only the Default Alarm is available.
 
 Each calendar owns its alarm rule. The calendar's `name` is the event type;
 its `minutes_before`, `auto_alarm`, and `sound` fields control every event
-synchronized from that calendar:
+synchronized from that calendar. All calendars live in the gitignored
+`config/calendars.local.json`; their secret URLs live only in the clock's
+`/etc/oz64-clock.env` and are referenced by `url_env`:
 
 ```json
-"calendars": [
-  {
-    "name": "Class",
-    "url_env": "CLASS_ICS_URL",
-    "minutes_before": 45,
-    "auto_alarm": true,
-    "sound": "chime"
-  },
-  {
-    "name": "Appointment",
-    "url_env": "APPOINTMENT_ICS_URL",
-    "minutes_before": 30,
-    "auto_alarm": true,
-    "sound": "bell"
-  }
-]
+{
+  "calendars": [
+    {
+      "name": "Class",
+      "url_env": "CLASS_ICS_URL",
+      "minutes_before": 45,
+      "auto_alarm": true,
+      "sound": "chime"
+    },
+    {
+      "name": "Appointment",
+      "url_env": "APPOINTMENT_ICS_URL",
+      "minutes_before": 30,
+      "auto_alarm": true,
+      "sound": "bell"
+    }
+  ]
+}
 ```
 
 Calendar-name matching is case-insensitive. Only the earliest event of each
@@ -127,35 +131,38 @@ in iCal format**. This works on the headless board without OAuth:
 2. Open **Settings → Settings for my calendars → [your calendar] → Integrate
    calendar**.
 3. Copy **Secret address in iCal format**.
-4. Add one entry to `calendars` for each Google calendar.
+4. Add the secret URL to `/etc/oz64-clock.env` on the clock and a matching
+   `url_env` entry to `config/calendars.local.json`.
 5. Test once with:
 
 ```bash
 python3 -m src.main --sync-calendar
 ```
 
-Multiple calendars can be synchronized at once. Each entry has a `name`,
-exactly one of `url` or `url_env`, and the alarm fields described above. The
-calendar name is used as the event type for alarm-rule matching, while the
-event title from the feed is kept for display:
+Multiple calendars can be synchronized at once. Each entry has a `name`, a
+`url_env` naming a variable in the clock's env file, and the alarm fields
+described above. The calendar name is used as the event type for alarm-rule
+matching, while the event title from the feed is kept for display:
 
 ```json
-"calendars": [
-  {
-    "name": "Class",
-    "url_env": "CLASS_ICS_URL",
-    "minutes_before": 45,
-    "auto_alarm": true,
-    "sound": "chime"
-  },
-  {
-    "name": "Work",
-    "url_env": "WORK_ICS_URL",
-    "minutes_before": 30,
-    "auto_alarm": true,
-    "sound": "bell"
-  }
-]
+{
+  "calendars": [
+    {
+      "name": "Class",
+      "url_env": "CLASS_ICS_URL",
+      "minutes_before": 45,
+      "auto_alarm": true,
+      "sound": "chime"
+    },
+    {
+      "name": "Work",
+      "url_env": "WORK_ICS_URL",
+      "minutes_before": 30,
+      "auto_alarm": true,
+      "sound": "bell"
+    }
+  ]
+}
 ```
 
 With this example, an event titled `Algorithms` in the Class calendar is
@@ -172,14 +179,16 @@ clock on stale data for a full refresh interval. Parsed events are cached in
 `data/calendar_events.json`, so the clock keeps using the last successful
 download while offline.
 
-The secret URL is a credential. Do not commit it or put it in a backup. On the
-board, keep it in a root-only systemd environment file instead:
+The secret URL is a credential. Do not commit it, copy it to a development
+machine, or put it in a backup. On the board, keep it only in
+`/etc/oz64-clock.env` (mode `600`, owned by the clock user) and load it through
+a systemd drop-in:
 
 ```bash
 sudo install -d -m 755 /etc/systemd/system/oz64-clock.service.d
-sudo install -m 600 /dev/null /etc/oz64-clock.env
+sudo install -o debian -g debian -m 600 /dev/null /etc/oz64-clock.env
 sudoedit /etc/oz64-clock.env
-# Add one line per calendar env name used in settings:
+# Add one line per calendar env name used in calendars.local.json:
 # CLASS_ICS_URL=https://calendar.google.com/...
 # WORK_ICS_URL=https://calendar.google.com/...
 sudo tee /etc/systemd/system/oz64-clock.service.d/calendar.conf >/dev/null <<'EOF'
@@ -190,9 +199,10 @@ sudo systemctl daemon-reload
 sudo systemctl restart oz64-clock.service
 ```
 
-The service runs as `debian` but systemd reads the environment file as root.
-The project directory and its backups then contain no calendar URL. If the URL
-is ever exposed, use Google Calendar's **Reset** button to invalidate it.
+The project directory, Git history, and its backups contain no calendar URL.
+`config/calendars.local.json` stores only metadata and the env variable names.
+If a URL is ever exposed, use Google Calendar's **Reset** button to invalidate
+it.
 
 The parser supports timed events and common recurring rules (daily, weekly,
 monthly, yearly; `COUNT`, `UNTIL`, `INTERVAL`, `BYDAY`, `BYMONTHDAY`,
@@ -222,12 +232,13 @@ calendar name, secret iCal URL, wake-up buffer, automatic-alarm switch, and
 sound. Adding a calendar saves it and wakes the calendar-sync thread so the new
 feed is fetched immediately.
 
-Calendars added on the web are stored in `config/calendars.local.json`, which is
-ignored by Git and written with mode `600`. Their secret URLs are never written
-to the tracked `config/settings.json` and are never returned by the API; the
-website only ever sees `has_url: true`. Calendars configured in `settings.json`
-or through `url_env` are listed as `Clock config` and cannot be removed from the
-website. A web calendar cannot reuse an existing calendar name or feed URL.
+All calendars are stored in `config/calendars.local.json`, which is ignored by
+Git and written with mode `600`. Each entry references its secret URL through
+`url_env`; the URL itself is written to `/etc/oz64-clock.env` on the clock and
+is never stored in `calendars.local.json`, written to
+`config/settings.json`, or returned by the API. The website only ever sees
+`has_url: true`. Adding or removing a calendar updates both files on the clock.
+A calendar cannot reuse an existing calendar name or feed URL.
 
 The API is intentionally small:
 
@@ -235,7 +246,7 @@ The API is intentionally small:
 | --- | --- | --- |
 | `GET` | `/api/calendars` | List calendars (secrets omitted), last sync time, and last error |
 | `POST` | `/api/calendars` | Add `{name, url, minutes_before, auto_alarm, sound}` |
-| `DELETE` | `/api/calendars/<name>` | Remove a calendar added on the web |
+| `DELETE` | `/api/calendars/<name>` | Remove a calendar and its env URL |
 | `POST` | `/api/calendars/sync` | Wake the sync thread for an immediate refresh |
 | `GET` | `/health` | Liveness check for the clock service |
 
@@ -249,13 +260,17 @@ Disable the API entirely with the `--no-web` command-line option.
 ### Alarm sounds
 
 The two 40 mm 3 W 8 Ω speakers are driven by the left and right channels of a
-PAM8403 stereo amplifier. Generated WAV files are stereo, so both speakers play
-together. See `hardware/speaker_wiring.svg` for the full wiring diagram.
+PAM8403 stereo amplifier. See `hardware/speaker_wiring.svg` for the full wiring
+diagram.
 
-Built-in profiles are `beep`, `chime`, `pulse`, `rise`, `bell`, and `siren`.
-The Default Alarm and every calendar's alarm rule can choose one with a `sound` key.
-Rules without a `sound` use `beep`. The top-level `sound` boolean remains the
-master audio switch.
+Every alarm sound is stored as an MP3 file. Built-in profiles are `beep`,
+`chime`, `pulse`, `rise`, `bell`, and `siren` in `media/sounds/*.mp3`. Sounds
+imported from the website's Alarms page are saved to `media/sounds/custom/`
+(gitignored) as MP3 files (max 10 MB). Playback uses `mpg123` resampled to
+16 kHz through the SG2000 DAC, so imported 44.1 kHz MP3s also play on the
+board. The Default Alarm and every calendar's alarm rule can choose any
+sound by its identifier with a `sound` key. Rules without a `sound` use `beep`.
+The top-level `sound` boolean remains the master audio switch.
 
 The DAC is muted and powered down whenever no alarm is playing, so the PAM8403
 input is silent and the speakers do not hiss while the clock is idle. The alarm
@@ -322,29 +337,33 @@ service starts at boot independently of `oz64-clock.service`, and the clock API
 is reachable at `192.168.42.1:8080` because the `web` settings bind to
 `0.0.0.0`.
 
-### Wi-Fi network priority
+### Wi-Fi networks
 
-The **Wi-Fi priority** page in the setup website lists the networks saved in
-the board's `/etc/wpa_supplicant.conf` and lets you move them up or down. The
-clock tries the top network first.
+The **Wi-Fi** page in the setup website lists the networks saved in the
+board's `/etc/wpa_supplicant.conf`, lets you add a new network (SSID and
+password), and lets you move saved networks up or down. The clock tries the top
+network first. The numeric priority is kept on the backend only and is not
+shown in the website.
 
 The clock API talks to a small root-owned helper installed as
 `/usr/local/sbin/oz64-wifi`, with a narrow sudo rule in
-`/etc/sudoers.d/oz64-wifi`. The helper uses `wpa_cli` to read the saved
-networks and set their priorities, then runs `save_config` to persist the new
-order. Before writing, it copies the current configuration to
+`/etc/sudoers.d/oz64-wifi`. The helper uses `wpa_cli` to read saved networks,
+add a WPA2/open network, and set priorities, then runs `save_config` to persist
+the changes. Before writing, it copies the current configuration to
 `/etc/wpa_supplicant.conf.oz64-backup`. The helper returns only the SSID,
 network id, priority, and current/disabled flags — it never reads or prints
-PSKs, and it can only reorder existing networks, not add or remove them.
+PSKs, and the website never stores the password.
 
 Applying a new order changes the live wpa_supplicant priorities immediately. If
 a higher-priority network is in range, the clock may switch to it and the
 website connection can briefly drop. Keep the network you want the clock to use
-at the top of the list.
+at the top of the list. Newly added networks are appended at the bottom until
+you reorder them.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `GET` | `/api/wifi` | List saved networks, highest priority first |
+| `POST` | `/api/wifi/add` | Add `{"ssid": "...", "password": "..."}` |
 | `POST` | `/api/wifi/order` | Apply `{"order": [networkId, ...]}` |
 
 ### Configuration
@@ -355,22 +374,6 @@ Settings live in `config/settings.json`:
 {
   "timezone": "America/New_York",
   "rotation": 270,
-  "calendars": [
-    {
-      "name": "Class",
-      "url_env": "CLASS_ICS_URL",
-      "minutes_before": 45,
-      "auto_alarm": true,
-      "sound": "chime"
-    },
-    {
-      "name": "Appointment",
-      "url_env": "APPOINTMENT_ICS_URL",
-      "minutes_before": 30,
-      "auto_alarm": true,
-      "sound": "bell"
-    }
-  ],
   "calendar_refresh_minutes": 15,
   "default_alarm": {
     "time": "07:30",
@@ -411,7 +414,7 @@ Settings live in `config/settings.json`:
 | --- | --- |
 | `timezone` | IANA timezone name. Use `"local"` to follow the board's system timezone. |
 | `rotation` | `90` or `270` for landscape. The current mounting uses `270`; switch to `90` to flip the picture 180°. `0` and `180` are portrait. |
-| `calendars` | List of calendar sources. Each entry needs `name`, exactly one of `url` or `url_env`, and optional `minutes_before` (0–720, default 15), `auto_alarm` (default `true`), and `sound` (default `beep`). The calendar name is used as the event type for alarm rules; events keep their real titles. |
+| `calendars` | Legacy key still read for compatibility. All calendars are now stored in the gitignored `config/calendars.local.json`; each entry has `name`, `url_env`, and optional `minutes_before` (0–720, default 15), `auto_alarm` (default `true`), and `sound` (default `beep`). The calendar name is used as the event type for alarm rules; events keep their real titles. |
 | `calendar_refresh_minutes` | Background refresh interval, 1–1440 minutes. Default 15. |
 | `default_alarm` | `{"time": "07:30", "enabled": false, "sound": "beep"}`. The manually edited daily alarm shown at the top of the selection screen. It is enabled automatically when its time is changed. |
 | `buttons.chip` | GPIO character device. The Oz64 header buttons are on `/dev/gpiochip1`. |
@@ -470,14 +473,15 @@ python3 -m src.main --no-web          # disable the LAN calendar API
 python3 -m src.main --debug           # verbose logs
 ```
 
-Audio needs the `alsa-utils` package:
+Audio needs the `alsa-utils`, `mpg123`, and `ffmpeg` packages (`ffprobe` is
+used to measure MP3 duration):
 
 ```bash
-sudo apt-get update && sudo apt-get install -y alsa-utils
+sudo apt-get update && sudo apt-get install -y alsa-utils mpg123 ffmpeg
 aplay -l
 ```
 
-If `aplay` or the sound card is unavailable, the alarm still flashes normally
+If `mpg123` or the sound card is unavailable, the alarm still flashes normally
 and the service log records a warning.
 
 ### Run it as a service
@@ -578,9 +582,9 @@ scripts/deploy.sh debian@192.168.1.140
 The default host is already `debian@192.168.1.140`, so `scripts/deploy.sh` with
 no arguments works on the current bench setup.
 
-`config/calendars.local.json` is excluded from the copy, so deploying from a
-development machine never overwrites the calendars and secret URLs added on the
-board.
+`config/calendars.local.json` and `.env` are excluded from the copy, so
+deploying from a development machine never overwrites the calendars on the board
+or uploads a local secrets file.
 
 ### Tests
 
@@ -657,12 +661,16 @@ software is complete and stable before the end of Week 6.
 
 # Web Application
 
-A modern, responsive five-page web app for configuring the alarm clock's
-development board. It implements a strict, sequential flow:
+A modern, responsive web app for configuring the alarm clock's development
+board. After signing in and connecting to the board, the app opens a dashboard
+with direct navigation to every feature:
 
 ```
-Page 1: Login ──► Page 2: Connect board ──► Page 3: Enter clock URL
-      ──► Page 4: Google Calendars ──► Page 5: Wi-Fi priority
+Login ──► Board connection ──► Dashboard ──┬── Settings (/settings)
+                                           ├── Clock address (/url)
+                                           ├── Google Calendars (/calendars)
+                                           ├── Wi-Fi (/wifi)
+                                           └── Board connection (/board)
 ```
 
 ## Quick start
@@ -702,20 +710,27 @@ You can sign in with either the username or the email.
 - Client-side and server-side validation with inline error messages.
 - Credentials verified against a scrypt-hashed password; the session id is
   regenerated on login to prevent session fixation.
-- Successful login redirects to Page 2. Visiting `/` while already signed in
-  redirects to Page 2.
+- Successful login redirects to the board connection page. Visiting `/` while
+  already signed in redirects to the dashboard.
 
 ### Page 2 — Development board connection (`/board`)
 
-- Shows the board's Wi-Fi hotspot **SSID** and board address.
+- Shows the board's default Wi-Fi hotspot **SSID** and board address.
+- **Connect over** dropdown defaults to the hotspot and also lists the saved
+  Wi-Fi network names read from the clock's Wi-Fi page (`/api/wifi`).
+  If the board has no saved networks (or cannot be reached yet), the hotspot is
+  the only option. The website stores only the selected network name in the
+  session — never passwords, network ids, or full saved-network records.
+- When a saved network is selected, the reachability probe uses the saved clock
+  address for that network when available.
 - Wi-Fi password field (client-side only — see note below). The default board
   hotspot password is `oz64clock` unless changed in `/etc/oz64-hotspot.conf`.
 - Connection states: **Disconnected → Connecting → Connected / Connection failed**.
 - **Connect** performs a real reachability probe against the board address.
   The board is only considered reachable if the request actually succeeds;
   a successful connection is never faked.
-- Only a verified connection allows continuing, after which the app redirects
-  to Page 3. Connection state is stored in the session.
+- Once the board is verified, the app redirects to the dashboard. Connection
+  state is stored in the session.
 
 > **Why can't the page connect to Wi-Fi directly?** Browsers are not allowed to
 > change the device's Wi-Fi connection. The realistic workflow is: open your
@@ -729,36 +744,73 @@ You can sign in with either the username or the email.
 - Client-side and server-side validation (must be a valid `http`/`https` URL).
 - Displays the submitted URL, supports editing/replacing it, and preserves it
   across navigation (stored in the session).
-- **Continue** opens the Google Calendars page once an address is saved.
-- **Clear** removes it, **Back** returns to Page 2, and **Log out** ends the session.
+- **Go to dashboard** opens the dashboard once an address is saved.
+- **Clear** removes it, **Back** returns to the dashboard, and **Log out** ends the session.
 
 > **URL behavior:** the address points at the clock's LAN API (port `8080` by
-> default). The Node server uses it, server-side, only when the user adds,
-> removes, or syncs calendars. The browser never opens or embeds it, and the
+> default). The Node server uses it, server-side, when managing calendars,
+> sounds, or Wi-Fi priorities. The browser never opens or embeds it, and the
 > clock's secret iCal URLs are never returned to the browser.
+
+### Dashboard (`/dashboard`)
+
+- Opens automatically after a successful board connection.
+- Shows board and clock-address status and links directly to Board connection,
+  Clock address, Google Calendars, Alarms, and Wi-Fi.
+- A shared top navigation bar is available on every feature page so the app is
+  not a linear wizard.
+
+### Settings (`/settings`)
+
+The Settings hub at `/settings` links to dedicated pages for every clock
+setting:
+
+- **General** (`/settings/general`): timezone, snooze time, audio volume, and
+  location (latitude/longitude). Location can also be filled from the browser.
+- **Display** (`/settings/display`): day brightness, night brightness with a
+  dimming toggle (turning it off matches night brightness to day brightness),
+  night start/end with optional **sunrise/sunset syncing based on location**,
+  wake-boost seconds, and font type (`classic`, `compact`, `wide`, `bold`).
+  Sunrise and sunset are calculated locally from the saved coordinates and
+  timezone.
+- **Alarms** (`/settings/alarms`): default alarm time/enabled/sound, MP3 sound
+  import, list, test playback, and remove. Sounds shorter than 5 seconds loop
+  to reach at least 5 seconds, and longer sounds play once in full.
+- **Calendars** (`/settings/calendars`): lists only the calendars on the clock.
+  The **+** button beside Refresh/Sync opens the add-calendar page
+  (`/settings/calendars/add`); **Edit** beside each calendar opens
+  `/settings/calendars/edit?name=...` for name, minutes-before, automatic
+  alarm, and sound (the secret URL is hidden and cannot be changed).
+- **Wi-Fi** (`/settings/wifi`): lists/reorders saved networks; the **+** button
+  opens `/settings/wifi/add` for adding a network.
+- Settings changes validate, save to `config/settings.json`, and apply live.
+- Old `/alarms`, `/audio`, `/calendars`, and `/wifi` URLs redirect into Settings.
 
 ### Page 4 — Google Calendars (`/calendars`)
 
 - Lists the calendars currently configured on the clock, marking each as
   **Added here** or **Clock config**.
 - Adds a calendar with a name, secret iCal URL, minutes-before buffer, automatic
-  alarm switch, and alarm sound.
-- **Remove** deletes calendars that were added through the website. Calendars
-  from `settings.json` or `url_env` stay read-only here.
+  alarm switch, and any built-in or imported alarm sound.
+- **Remove** deletes a calendar from `config/calendars.local.json` and removes
+  its URL entry from `/etc/oz64-clock.env`.
 - **Sync now** asks the clock to refresh immediately; **Refresh** reloads the
   list and shows the last sync time or error.
 - The secret iCal URL is written only to the clock's owner-only
-  `config/calendars.local.json` and is never displayed again.
+  `/etc/oz64-clock.env` and is never displayed again.
 
-### Page 5 — Wi-Fi priority (`/wifi`)
+### Wi-Fi (`/wifi`)
 
-- Lists every Wi-Fi network saved on the clock, highest priority first.
+- Lists every Wi-Fi network saved on the clock in connection order.
+- Adds a new network by SSID and password (leave the password blank for an
+  open network). The password is forwarded only to the board and is not stored
+  by the website.
 - Marks the currently connected network and any disabled networks.
 - Up/down arrow buttons move a network in the list; **Apply order** writes the
-  new priorities to the clock.
+  new order to the clock. The numeric priority is backend-only.
 - The page warns that applying a new order can make the clock roam to a
-  higher-priority network, which may briefly interrupt the website connection.
-- **Refresh** reloads the saved list; **Back to calendars** returns to Page 4.
+  higher network in the list, which may briefly interrupt the website connection.
+- **Refresh** reloads the saved list; **Back to dashboard** returns to the dashboard.
 
 ## Architecture
 
@@ -777,19 +829,21 @@ server/                     # backend (Express)
     board.js                # /api/board     (details + connection state)
     url.js                  # /api/url       (get/save/clear)
     calendars.js            # /api/calendars (proxy to the clock's LAN API)
+    sounds.js               # /api/sounds    (MP3 upload/list/delete/test proxy)
+    settings.js             # /api/settings  (read/update clock settings)
     wifi.js                 # /api/wifi      (list/reorder saved networks)
   store/
     password.js             # scrypt hashing (node:crypto)
     users.js                # in-memory user store (seeded demo account)
 
 public/                     # frontend (no build step)
-  login.html board.html url.html calendars.html wifi.html
+  login.html board.html dashboard.html settings.html url.html calendars.html audio.html wifi.html
   css/styles.css            # shared dark theme
   js/
     api.js                  # JSON API client
     guard.js                # client-side route guard + logout
     ui.js                   # DOM/UI helpers
-    login.js board.js url.js calendars.js wifi.js
+    login.js board.js dashboard.js settings.js url.js calendars.js audio.js wifi.js
 ```
 
 - **Frontend/backend separation:** all state lives behind `/api/*`; the frontend
@@ -800,9 +854,9 @@ public/                     # frontend (no build step)
   an 8-hour rolling lifetime (configurable).
 - **Input handling:** all inputs are validated and normalised server-side;
   JSON bodies are size-limited.
-- **Clock proxy:** `/api/calendars` and `/api/wifi` require a session, forward
-  only the expected fields to the saved board address, and keep secrets out of
-  browser responses.
+- **Clock proxy:** `/api/calendars`, `/api/sounds`, and `/api/wifi` require a
+  session, forward only the expected fields to the saved board address, and keep
+  secrets out of browser responses. MP3 uploads are size-limited to 10 MB.
 - **Security:** strict CSP, `nosniff`, `X-Frame-Options: DENY`, no `X-Powered-By`,
   login rate limiting, and timing-safe credential checks.
 

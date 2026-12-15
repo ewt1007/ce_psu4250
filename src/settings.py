@@ -7,22 +7,26 @@ import logging
 import os
 import re
 from dataclasses import dataclass, field, replace
-from datetime import time
+from datetime import datetime, time
 from pathlib import Path
 from typing import Any, Optional
 
-from .audio import ALARM_SOUND_NAMES
+from .font import validate_font
+from .sounds import normalize_sound_name
 from .clock import resolve_timezone
+from .sun import sunrise_sunset
 
 LOG = logging.getLogger(__name__)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CONFIG_PATH = REPO_ROOT / "config" / "settings.json"
-# Calendars added from the web app keep their secret iCal URLs here.  The file
-# is ignored by Git and written with owner-only permissions.
+# All calendar metadata lives here, including the name of the environment
+# variable that holds each secret iCal URL.  The file is ignored by Git and
+# written with owner-only permissions.
 LOCAL_CALENDARS_PATH = REPO_ROOT / "config" / "calendars.local.json"
 
 _TIME_PATTERN = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
+DEFAULT_AUDIO_VOLUME = 75
 _ENV_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
@@ -44,8 +48,9 @@ class CalendarSetting:
     """One read-only calendar source and its alarm rule.
 
     The calendar name is also the event type used for alarm-rule matching.
-    Each event keeps its real title for display.  ``url`` is convenient for
-    local development; ``url_env`` keeps a secret feed address out of config.
+    Each event keeps its real title for display.  Calendars saved to
+    ``calendars.local.json`` store ``url_env`` (the environment variable in
+    the clock's env file); ``url`` is only accepted for legacy files.
     """
 
     name: str = ""
@@ -54,9 +59,9 @@ class CalendarSetting:
     minutes_before: int = 15
     auto_alarm: bool = True
     sound: str = "beep"
-    # True for calendars added from the web app.  They live in
-    # ``calendars.local.json`` rather than the tracked settings file, so their
-    # secret URLs are never written into ``config/settings.json``.
+    # True for calendars loaded from or managed in ``calendars.local.json``.
+    # All calendars are stored there now, keeping metadata out of the tracked
+    # settings file and secret URLs out of both files.
     local: bool = False
 
     @property
@@ -143,6 +148,11 @@ class Settings:
     snooze_minutes: int = 9
     summary_seconds: int = 10
     sound: bool = True
+    audio_volume: int = DEFAULT_AUDIO_VOLUME
+    font: str = "classic"
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+    night_auto: bool = True
 
 
 def parse_time(value: object) -> time:
@@ -166,15 +176,14 @@ def _parse_default_alarm(value: Any) -> DefaultAlarmSetting:
     sound = value.get("sound", "beep")
     if not isinstance(sound, str):
         raise SettingsError(
-            "Default alarm 'sound' must be one of: "
-            + ", ".join(ALARM_SOUND_NAMES)
+            "Default alarm 'sound' must be a valid sound name"
         )
-    sound = sound.strip().lower()
-    if sound not in ALARM_SOUND_NAMES:
+    try:
+        sound = normalize_sound_name(sound)
+    except ValueError as error:
         raise SettingsError(
-            "Default alarm 'sound' must be one of: "
-            + ", ".join(ALARM_SOUND_NAMES)
-        )
+            f"Default alarm 'sound' must be a valid sound name: {error}"
+        ) from error
     return DefaultAlarmSetting(
         at=parse_time(value["time"]),
         enabled=enabled,
@@ -264,15 +273,14 @@ def _parse_calendars(value: Any) -> tuple[CalendarSetting, ...]:
         sound = item.get("sound", "beep")
         if not isinstance(sound, str):
             raise SettingsError(
-                f"Calendar '{name}' sound must be one of: "
-                + ", ".join(ALARM_SOUND_NAMES)
+                f"Calendar '{name}' sound must be a valid sound name"
             )
-        sound = sound.strip().lower()
-        if sound not in ALARM_SOUND_NAMES:
+        try:
+            sound = normalize_sound_name(sound)
+        except ValueError as error:
             raise SettingsError(
-                f"Calendar '{name}' sound must be one of: "
-                + ", ".join(ALARM_SOUND_NAMES)
-            )
+                f"Calendar '{name}' sound must be a valid sound name: {error}"
+            ) from error
 
         sources.append(
             CalendarSetting(
@@ -446,23 +454,23 @@ def _parse_web(value: Any) -> WebSettings:
 
 
 def _local_calendar_payload(calendar: CalendarSetting) -> dict[str, Any]:
-    payload: dict[str, Any] = {
+    if not calendar.url_env:
+        raise ValueError(
+            f"Calendar '{calendar.name}' must reference an env URL variable"
+        )
+    return {
         "name": calendar.name,
+        "url_env": calendar.url_env,
         "minutes_before": calendar.minutes_before,
         "auto_alarm": calendar.auto_alarm,
         "sound": calendar.sound,
     }
-    if calendar.url:
-        payload["url"] = calendar.url
-    elif calendar.url_env:
-        payload["url_env"] = calendar.url_env
-    return payload
 
 
 def load_local_calendars(
     path: str | Path = LOCAL_CALENDARS_PATH,
 ) -> tuple[CalendarSetting, ...]:
-    """Load calendars added from the web app, or ``()`` if none exist.
+    """Load the calendars stored in ``calendars.local.json``.
 
     A malformed file is logged and treated as empty: a hand-edited mistake must
     never stop the clock from booting.
@@ -478,7 +486,7 @@ def load_local_calendars(
         parsed = _parse_calendars(items)
     except (OSError, ValueError) as error:
         LOG.warning(
-            "Could not load web calendars from %s: %s", calendar_path, error
+            "Could not load calendars from %s: %s", calendar_path, error
         )
         return ()
     return tuple(replace(calendar, local=True) for calendar in parsed)
@@ -488,7 +496,11 @@ def save_local_calendars(
     calendars: tuple[CalendarSetting, ...],
     path: str | Path = LOCAL_CALENDARS_PATH,
 ) -> None:
-    """Atomically save web-added calendars with owner-only permissions."""
+    """Atomically save all calendars with owner-only permissions.
+
+    Only the env variable name is written; secret URLs stay in the clock's env
+    file.
+    """
     calendar_path = Path(path)
     calendar_path.parent.mkdir(parents=True, exist_ok=True)
     payload = {
@@ -511,7 +523,13 @@ def save_local_calendars(
 def merge_local_calendars(
     settings: Settings, local_calendars: tuple[CalendarSetting, ...]
 ) -> Settings:
-    """Append web calendars, ignoring duplicates of the tracked configuration."""
+    """Append local calendars, ignoring duplicates of legacy config entries.
+
+    Entries inside ``calendars.local.json`` are already validated for unique
+    names, and multiple local calendars may legitimately share one feed URL
+    under different names, so local entries are never dropped against each
+    other here.
+    """
     calendars = list(settings.calendars)
     names = {calendar.event_type for calendar in calendars}
     urls = {
@@ -524,20 +542,17 @@ def merge_local_calendars(
         url = calendar.resolved_url()
         if name in names:
             LOG.warning(
-                "Ignoring web calendar '%s': that name is already configured",
+                "Ignoring local calendar '%s': that name is already configured",
                 calendar.name,
             )
             continue
         if url and url in urls:
             LOG.warning(
-                "Ignoring web calendar '%s': that feed is already configured",
+                "Ignoring local calendar '%s': that feed is already configured",
                 calendar.name,
             )
             continue
         calendars.append(calendar)
-        names.add(name)
-        if url:
-            urls.add(url)
     return replace(settings, calendars=tuple(calendars))
 
 
@@ -559,9 +574,10 @@ def load_settings(
 ) -> Settings:
     """Load settings from JSON, returning defaults if the file is absent.
 
-    When ``local_calendars_path`` is given, calendars added through the web app
-    are merged into the result.  They are marked ``local=True`` so saving the
-    settings again will not copy their secret URLs into the tracked file.
+    When ``local_calendars_path`` is given, all calendars are loaded from that
+    gitignored file.  Legacy ``calendars`` entries in the tracked settings file
+    are still read for compatibility, but are never written back by
+    :func:`save_settings`.
     """
     config_path = Path(path) if path is not None else DEFAULT_CONFIG_PATH
     if not config_path.exists():
@@ -617,6 +633,38 @@ def load_settings(
     if not isinstance(sound, bool):
         raise SettingsError("'sound' must be true or false")
 
+    audio_volume = raw.get("audio_volume", Settings.audio_volume)
+    if not isinstance(audio_volume, int) or isinstance(audio_volume, bool):
+        raise SettingsError("'audio_volume' must be an integer")
+    if not 0 <= audio_volume <= 100:
+        raise SettingsError("'audio_volume' must be between 0 and 100")
+
+    raw_font = raw.get("font", Settings.font)
+    try:
+        font = validate_font(raw_font)
+    except ValueError as error:
+        raise SettingsError(str(error)) from error
+
+    latitude = raw.get("latitude")
+    if latitude is not None:
+        if not isinstance(latitude, (int, float)) or isinstance(latitude, bool):
+            raise SettingsError("'latitude' must be a number")
+        latitude = float(latitude)
+        if not -90 <= latitude <= 90:
+            raise SettingsError("'latitude' must be between -90 and 90")
+
+    longitude = raw.get("longitude")
+    if longitude is not None:
+        if not isinstance(longitude, (int, float)) or isinstance(longitude, bool):
+            raise SettingsError("'longitude' must be a number")
+        longitude = float(longitude)
+        if not -180 <= longitude <= 180:
+            raise SettingsError("'longitude' must be between -180 and 180")
+
+    night_auto = raw.get("night_auto", Settings.night_auto)
+    if not isinstance(night_auto, bool):
+        raise SettingsError("'night_auto' must be true or false")
+
     settings = Settings(
         timezone=timezone,
         rotation=rotation,
@@ -631,6 +679,11 @@ def load_settings(
         snooze_minutes=snooze_minutes,
         summary_seconds=summary_seconds,
         sound=sound,
+        audio_volume=audio_volume,
+        font=font,
+        latitude=latitude,
+        longitude=longitude,
+        night_auto=night_auto,
     )
     if local_calendars_path is not None:
         settings = merge_local_calendars(
@@ -644,28 +697,6 @@ def settings_payload(settings: Settings) -> dict[str, Any]:
     return {
         "timezone": settings.timezone,
         "rotation": settings.rotation,
-        "calendars": [
-            {
-                "name": source.name,
-                **(
-                    {"url": source.url}
-                    if source.url
-                    else {}
-                ),
-                **(
-                    {"url_env": source.url_env}
-                    if source.url_env
-                    else {}
-                ),
-                "minutes_before": source.minutes_before,
-                "auto_alarm": source.auto_alarm,
-                "sound": source.sound,
-            }
-            for source in settings.calendars
-            # Web-added calendars live in calendars.local.json, never in the
-            # tracked settings file.
-            if not source.local
-        ],
         "calendar_refresh_minutes": settings.calendar_refresh_minutes,
         "default_alarm": {
             "time": settings.default_alarm.at.strftime("%H:%M"),
@@ -699,7 +730,41 @@ def settings_payload(settings: Settings) -> dict[str, Any]:
         "snooze_minutes": settings.snooze_minutes,
         "summary_seconds": settings.summary_seconds,
         "sound": settings.sound,
+        "audio_volume": settings.audio_volume,
+        "font": settings.font,
+        "latitude": settings.latitude,
+        "longitude": settings.longitude,
+        "night_auto": settings.night_auto,
     }
+
+
+def sync_night_times(
+    settings: Settings, now: Optional[datetime] = None
+) -> Settings:
+    """Update night_start/night_end from sunrise/sunset when enabled."""
+    if (
+        not settings.night_auto
+        or settings.latitude is None
+        or settings.longitude is None
+    ):
+        return settings
+    tz = resolve_timezone(settings.timezone)
+    if tz is None:
+        tz = datetime.now().astimezone().tzinfo
+    moment = now.astimezone(tz) if now is not None else datetime.now(tz)
+    try:
+        sunrise, sunset = sunrise_sunset(
+            moment.date(),
+            settings.latitude,
+            settings.longitude,
+            tz,
+        )
+    except ValueError:
+        return settings
+    backlight = replace(
+        settings.backlight, night_start=sunset, night_end=sunrise
+    )
+    return replace(settings, backlight=backlight)
 
 
 def save_settings(settings: Settings, path: Optional[str | Path] = None) -> None:

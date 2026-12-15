@@ -1,6 +1,6 @@
 import { validateUrl } from './middleware/validate.js';
 
-const REQUEST_TIMEOUT_MS = 20000;
+const REQUEST_TIMEOUT_MS = 60000;
 
 export function savedBoardUrl(req) {
   return typeof req.session.url === 'string' ? req.session.url.trim() : '';
@@ -16,20 +16,35 @@ export function fail(message, status = 400) {
  * Forward a request to the clock's small LAN API using the board address saved
  * in the session. The browser never talks to the board directly.
  */
-export async function callClock(req, path, { method = 'GET', body } = {}) {
-  const saved = savedBoardUrl(req);
-  if (!saved) {
-    throw fail('Save the clock address before managing the clock.');
-  }
-
-  const checked = validateUrl(saved);
+export async function callClockUrl(
+  baseUrl,
+  path,
+  { method = 'GET', body, headers = {}, timeoutMs = REQUEST_TIMEOUT_MS } = {},
+) {
+  const checked = validateUrl(baseUrl);
   if (!checked.ok) {
-    throw fail('The saved clock address is not a valid http(s) URL.');
+    throw fail('The clock address is not a valid http(s) URL.');
   }
 
   const target = checked.value.replace(/\/+$/, '') + path;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  const requestHeaders = { Accept: 'application/json', ...headers };
+  let requestBody;
+  if (body !== undefined) {
+    if (Buffer.isBuffer(body)) {
+      requestBody = body;
+      if (!requestHeaders['Content-Type']) {
+        requestHeaders['Content-Type'] = 'audio/mpeg';
+      }
+    } else {
+      requestBody = JSON.stringify(body);
+      if (!requestHeaders['Content-Type']) {
+        requestHeaders['Content-Type'] = 'application/json';
+      }
+    }
+  }
 
   let response;
   try {
@@ -37,11 +52,8 @@ export async function callClock(req, path, { method = 'GET', body } = {}) {
       method,
       redirect: 'error',
       signal: controller.signal,
-      headers: {
-        Accept: 'application/json',
-        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-      },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      headers: requestHeaders,
+      body: requestBody,
     });
   } catch {
     throw fail(
@@ -70,6 +82,21 @@ export async function callClock(req, path, { method = 'GET', body } = {}) {
   }
 
   return data && typeof data === 'object' ? data : {};
+}
+
+export async function callClock(req, path, options = {}) {
+  const saved = savedBoardUrl(req);
+  if (!saved) {
+    throw fail('Save the clock address before managing the clock.');
+  }
+  try {
+    return await callClockUrl(saved, path, options);
+  } catch (error) {
+    if (error && error.status === 400 && error.message === 'The clock address is not a valid http(s) URL.') {
+      throw fail('The saved clock address is not a valid http(s) URL.', error.status);
+    }
+    throw error;
+  }
 }
 
 export function handleError(res, error) {

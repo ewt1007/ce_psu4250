@@ -5,27 +5,51 @@ without editing files over SSH.  It runs in a background thread next to the
 normal clock loop and uses only the Python standard library.
 
 Secret iCal URLs are write-only: they are accepted on ``POST /api/calendars``,
-saved to ``config/calendars.local.json`` with owner-only permissions, and never
-included in a response.
+written to the clock's owner-only env file (``/etc/oz64-clock.env`` by default)
+and never stored in ``config/calendars.local.json`` or included in a response.
+All calendar metadata is kept in ``config/calendars.local.json``.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import os
+import re
 import threading
 import urllib.parse
+from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from .audio import ALARM_SOUND_NAMES
+from .calendar_env import (
+    delete_env_value,
+    env_file_keys,
+    set_env_value,
+)
+from .audio import SoundPreview
 from .calendar_sync import CalendarSync
+from .clock import resolve_timezone
+from .font import FONT_TYPES, validate_font
 from .settings import (
     CalendarSetting,
+    DefaultAlarmSetting,
     LOCAL_CALENDARS_PATH,
+    Settings,
+    SettingsError,
     calendar_public_payload,
+    parse_time,
     save_local_calendars,
+    save_settings,
+    settings_payload,
+    sync_night_times,
+)
+from .sounds import (
+    MAX_SOUND_BYTES,
+    SoundError,
+    SoundLibrary,
+    normalize_sound_name,
 )
 from .wifi import WifiError, WifiManager
 
@@ -46,8 +70,11 @@ class ApiError(Exception):
 
 
 def _validate_new_calendar(
-    payload: Any, existing: tuple[CalendarSetting, ...]
-) -> CalendarSetting:
+    payload: Any,
+    existing: tuple[CalendarSetting, ...],
+    env_name: str,
+    sounds: SoundLibrary,
+) -> tuple[CalendarSetting, str]:
     if not isinstance(payload, dict):
         raise ApiError("Expected a JSON object.")
 
@@ -101,22 +128,42 @@ def _validate_new_calendar(
     raw_sound = payload.get("sound", "beep")
     if not isinstance(raw_sound, str):
         raise ApiError(
-            "'sound' must be one of: " + ", ".join(ALARM_SOUND_NAMES)
+            "'sound' must be one of: " + ", ".join(sounds.names())
         )
-    sound = raw_sound.strip().lower()
-    if sound not in ALARM_SOUND_NAMES:
+    try:
+        sound = normalize_sound_name(raw_sound)
+    except ValueError as error:
         raise ApiError(
-            "'sound' must be one of: " + ", ".join(ALARM_SOUND_NAMES)
+            "'sound' must be one of: " + ", ".join(sounds.names())
+        ) from error
+    if not sounds.exists(sound):
+        raise ApiError(
+            "'sound' must be one of: " + ", ".join(sounds.names())
         )
 
-    return CalendarSetting(
+    calendar = CalendarSetting(
         name=name,
-        url=url,
+        url_env=env_name,
         minutes_before=minutes_before,
         auto_alarm=auto_alarm,
         sound=sound,
         local=True,
     )
+    return calendar, url
+
+
+def _next_env_name(name: str, used_names: set[str]) -> str:
+    stem = re.sub(r"[^0-9A-Za-z]+", "_", name).strip("_").upper()
+    if not stem:
+        stem = "CALENDAR"
+    elif not stem[0].isalpha():
+        stem = f"CALENDAR_{stem}"
+    candidate = f"{stem}_ICS_URL"
+    suffix = 2
+    while candidate in used_names:
+        candidate = f"{stem}_{suffix}_ICS_URL"
+        suffix += 1
+    return candidate
 
 
 class CalendarManager:
@@ -127,11 +174,19 @@ class CalendarManager:
         calendars: tuple[CalendarSetting, ...],
         local_path: str | Path = LOCAL_CALENDARS_PATH,
         *,
+        env_path: Optional[str | Path] = None,
+        sounds: Optional[SoundLibrary] = None,
         on_change: Optional[Callable[[tuple[CalendarSetting, ...]], None]] = None,
         sync: Optional[CalendarSync] = None,
     ):
         self._calendars = tuple(calendars)
+        self.sounds = sounds if sounds is not None else SoundLibrary()
         self.local_path = Path(local_path)
+        self.env_path = (
+            Path(env_path)
+            if env_path is not None
+            else self.local_path.with_name(".env")
+        )
         self._on_change = on_change
         self.sync = sync
         self._lock = threading.Lock()
@@ -167,13 +222,149 @@ class CalendarManager:
         if self._on_change is not None:
             self._on_change(calendars)
 
+    def _used_env_names(self) -> set[str]:
+        names = {
+            calendar.url_env
+            for calendar in self._calendars
+            if calendar.url_env
+        }
+        try:
+            names.update(env_file_keys(self.env_path))
+        except OSError:
+            # If the env file is unreadable, the write below reports the error.
+            pass
+        return names
+
     def add_calendar(self, payload: Any) -> CalendarSetting:
         with self._lock:
-            calendar = _validate_new_calendar(payload, self._calendars)
+            provisional, url = _validate_new_calendar(
+                payload, self._calendars, "PENDING_ICS_URL", self.sounds
+            )
+            env_name = _next_env_name(
+                provisional.name, self._used_env_names()
+            )
+            calendar = replace(provisional, url_env=env_name)
+            try:
+                set_env_value(self.env_path, env_name, url)
+            except (OSError, ValueError) as error:
+                LOG.warning(
+                    "Could not save calendar URL to env file: %s",
+                    type(error).__name__,
+                )
+                raise ApiError(
+                    "The clock could not save the calendar URL. Check the "
+                    "clock's environment file permissions.",
+                    500,
+                ) from error
+            os.environ[env_name] = url
             local = self._local() + (calendar,)
-            self._commit(self._calendars + (calendar,), local)
-        LOG.info("Web calendar added: %s", calendar.name)
+            try:
+                self._commit(self._calendars + (calendar,), local)
+            except Exception:
+                os.environ.pop(env_name, None)
+                try:
+                    delete_env_value(self.env_path, env_name)
+                except (OSError, ValueError):
+                    LOG.warning(
+                        "Could not roll back calendar URL env entry"
+                    )
+                raise
+        LOG.info("Calendar added via web: %s", calendar.name)
         return calendar
+
+    def update_calendar(self, name: str, payload: Any) -> CalendarSetting:
+        if not isinstance(payload, dict):
+            raise ApiError("Expected a JSON object.")
+        if "url" in payload or "url_env" in payload:
+            raise ApiError("Calendar URL cannot be changed here.")
+        target = name.strip().lower()
+        with self._lock:
+            local = self._local()
+            matched = next(
+                (
+                    calendar
+                    for calendar in local
+                    if calendar.event_type == target
+                ),
+                None,
+            )
+            if matched is None:
+                if any(
+                    calendar.event_type == target
+                    for calendar in self._calendars
+                ):
+                    raise ApiError(
+                        "This calendar is defined in the clock's settings file "
+                        "and cannot be edited here.",
+                        409,
+                    )
+                raise ApiError("Calendar not found.", 404)
+            new_name = matched.name
+            if "name" in payload:
+                raw_name = payload["name"]
+                if not isinstance(raw_name, str):
+                    raise ApiError("Calendar name is required.")
+                new_name = raw_name.strip()
+                if not new_name:
+                    raise ApiError("Calendar name is required.")
+                if len(new_name) > MAX_NAME_LENGTH:
+                    raise ApiError(
+                        f"Calendar name is too long (max {MAX_NAME_LENGTH} characters)."
+                    )
+                if any(ord(character) < 32 for character in new_name):
+                    raise ApiError("Calendar name contains control characters.")
+                for calendar in self._calendars:
+                    if calendar is matched:
+                        continue
+                    if calendar.event_type == new_name.lower():
+                        raise ApiError(
+                            f"A calendar named '{new_name}' is already configured.",
+                            409,
+                        )
+            minutes_before = matched.minutes_before
+            if "minutes_before" in payload:
+                value = payload["minutes_before"]
+                if not isinstance(value, int) or isinstance(value, bool):
+                    raise ApiError("'minutes_before' must be an integer.")
+                if not 0 <= value <= 720:
+                    raise ApiError(
+                        "'minutes_before' must be between 0 and 720."
+                    )
+                minutes_before = value
+            auto_alarm = matched.auto_alarm
+            if "auto_alarm" in payload:
+                if not isinstance(payload["auto_alarm"], bool):
+                    raise ApiError("'auto_alarm' must be true or false.")
+                auto_alarm = payload["auto_alarm"]
+            sound = matched.sound
+            if "sound" in payload:
+                try:
+                    sound = normalize_sound_name(payload["sound"])
+                except ValueError as error:
+                    raise ApiError(str(error)) from error
+                if not self.sounds.exists(sound):
+                    raise ApiError(
+                        "'sound' must be one of: "
+                        + ", ".join(self.sounds.names())
+                    )
+            updated_match = replace(
+                matched,
+                name=new_name,
+                minutes_before=minutes_before,
+                auto_alarm=auto_alarm,
+                sound=sound,
+            )
+            updated_local = tuple(
+                updated_match if calendar is matched else calendar
+                for calendar in local
+            )
+            updated = tuple(
+                updated_match if calendar is matched else calendar
+                for calendar in self._calendars
+            )
+            self._commit(updated, updated_local)
+        LOG.info("Calendar updated via web: %s", updated_match.name)
+        return updated_match
 
     def remove_calendar(self, name: str) -> str:
         target = name.strip().lower()
@@ -207,8 +398,36 @@ class CalendarManager:
                 for calendar in self._calendars
                 if calendar is not matched
             )
-            self._commit(remaining, remaining_local)
-        LOG.info("Web calendar removed: %s", matched.name)
+            previous_url = matched.resolved_url()
+            if matched.url_env:
+                try:
+                    delete_env_value(self.env_path, matched.url_env)
+                except (OSError, ValueError) as error:
+                    LOG.warning(
+                        "Could not remove calendar URL from env file: %s",
+                        type(error).__name__,
+                    )
+                    raise ApiError(
+                        "The clock could not remove the calendar URL. Check "
+                        "the clock's environment file permissions.",
+                        500,
+                    ) from error
+            try:
+                self._commit(remaining, remaining_local)
+            except Exception:
+                if matched.url_env and previous_url:
+                    try:
+                        set_env_value(
+                            self.env_path, matched.url_env, previous_url
+                        )
+                    except (OSError, ValueError):
+                        LOG.warning(
+                            "Could not restore calendar URL env entry"
+                        )
+                raise
+            if matched.url_env:
+                os.environ.pop(matched.url_env, None)
+        LOG.info("Calendar removed via web: %s", matched.name)
         return matched.name
 
     def request_sync(self) -> None:
@@ -234,11 +453,253 @@ class CalendarManager:
         }
 
 
+class SettingsManager:
+    """Read and update clock settings saved to the config file."""
+
+    def __init__(
+        self,
+        settings_path: str | Path,
+        settings: Settings,
+        *,
+        sounds: Optional[SoundLibrary] = None,
+        on_change: Optional[Callable[[Settings], None]] = None,
+        settings_provider: Optional[Callable[[], Settings]] = None,
+    ):
+        self.settings_path = Path(settings_path)
+        self._settings = settings
+        self.sounds = sounds if sounds is not None else SoundLibrary()
+        self._on_change = on_change
+        self._settings_provider = settings_provider
+        self._lock = threading.Lock()
+
+    def current(self) -> Settings:
+        if self._settings_provider is not None:
+            try:
+                return self._settings_provider()
+            except Exception:
+                pass
+        return self._settings
+
+    def payload(self) -> dict[str, Any]:
+        settings = self.current()
+        data = settings_payload(settings)
+        data["ok"] = True
+        data["fonts"] = list(FONT_TYPES)
+        return data
+
+    @staticmethod
+    def _int_value(
+        name: str, value: Any, minimum: int, maximum: int
+    ) -> int:
+        if not isinstance(value, int) or isinstance(value, bool):
+            raise ApiError(f"'{name}' must be an integer.")
+        if not minimum <= value <= maximum:
+            raise ApiError(
+                f"'{name}' must be between {minimum} and {maximum}."
+            )
+        return value
+
+    def update(self, payload: Any) -> Settings:
+        if not isinstance(payload, dict):
+            raise ApiError("Expected a JSON object.")
+        allowed = {
+            "timezone",
+            "snooze_minutes",
+            "audio_volume",
+            "font",
+            "default_alarm",
+            "backlight",
+            "latitude",
+            "longitude",
+            "night_auto",
+        }
+        unknown = sorted(set(payload) - allowed)
+        if unknown:
+            raise ApiError("Unknown setting: " + ", ".join(unknown))
+        with self._lock:
+            current = self.current()
+            changes: dict[str, Any] = {}
+
+            if "timezone" in payload:
+                timezone = payload["timezone"]
+                if not isinstance(timezone, str) or not timezone.strip():
+                    raise ApiError("'timezone' must be an IANA timezone name.")
+                try:
+                    resolve_timezone(timezone)
+                except ValueError as error:
+                    raise ApiError(str(error)) from error
+                changes["timezone"] = timezone.strip()
+
+            if "snooze_minutes" in payload:
+                changes["snooze_minutes"] = self._int_value(
+                    "snooze_minutes", payload["snooze_minutes"], 1, 60
+                )
+
+            if "audio_volume" in payload:
+                changes["audio_volume"] = self._int_value(
+                    "audio_volume", payload["audio_volume"], 0, 100
+                )
+
+            if "font" in payload:
+                try:
+                    changes["font"] = validate_font(payload["font"])
+                except ValueError as error:
+                    raise ApiError(str(error)) from error
+
+            if "latitude" in payload:
+                latitude = payload["latitude"]
+                if latitude is None:
+                    changes["latitude"] = None
+                elif isinstance(latitude, bool) or not isinstance(
+                    latitude, (int, float)
+                ):
+                    raise ApiError("'latitude' must be a number.")
+                elif not -90 <= float(latitude) <= 90:
+                    raise ApiError("'latitude' must be between -90 and 90.")
+                else:
+                    changes["latitude"] = float(latitude)
+
+            if "longitude" in payload:
+                longitude = payload["longitude"]
+                if longitude is None:
+                    changes["longitude"] = None
+                elif isinstance(longitude, bool) or not isinstance(
+                    longitude, (int, float)
+                ):
+                    raise ApiError("'longitude' must be a number.")
+                elif not -180 <= float(longitude) <= 180:
+                    raise ApiError(
+                        "'longitude' must be between -180 and 180."
+                    )
+                else:
+                    changes["longitude"] = float(longitude)
+
+            if "night_auto" in payload:
+                if not isinstance(payload["night_auto"], bool):
+                    raise ApiError("'night_auto' must be true or false.")
+                changes["night_auto"] = payload["night_auto"]
+
+            if "default_alarm" in payload:
+                raw = payload["default_alarm"]
+                if not isinstance(raw, dict):
+                    raise ApiError("'default_alarm' must be an object.")
+                alarm = current.default_alarm
+                at = alarm.at
+                enabled = alarm.enabled
+                sound = alarm.sound
+                if "time" in raw:
+                    try:
+                        at = parse_time(raw["time"])
+                    except SettingsError as error:
+                        raise ApiError(str(error)) from error
+                if "enabled" in raw:
+                    if not isinstance(raw["enabled"], bool):
+                        raise ApiError(
+                            "'default_alarm.enabled' must be true or false."
+                        )
+                    enabled = raw["enabled"]
+                if "sound" in raw:
+                    try:
+                        sound = normalize_sound_name(raw["sound"])
+                    except ValueError as error:
+                        raise ApiError(str(error)) from error
+                    if not self.sounds.exists(sound):
+                        raise ApiError(
+                            "'sound' must be one of: "
+                            + ", ".join(self.sounds.names())
+                        )
+                changes["default_alarm"] = DefaultAlarmSetting(
+                    at=at, enabled=enabled, sound=sound
+                )
+
+            if "backlight" in payload:
+                raw = payload["backlight"]
+                if not isinstance(raw, dict):
+                    raise ApiError("'backlight' must be an object.")
+                allowed_backlight = {
+                    "enabled",
+                    "brightness",
+                    "night_brightness",
+                    "night_dimming",
+                    "night_start",
+                    "night_end",
+                    "wake_seconds",
+                }
+                unknown_backlight = sorted(set(raw) - allowed_backlight)
+                if unknown_backlight:
+                    raise ApiError(
+                        "Unknown display setting: "
+                        + ", ".join(unknown_backlight)
+                    )
+                current_bl = current.backlight
+                values: dict[str, Any] = {}
+                if "enabled" in raw:
+                    if not isinstance(raw["enabled"], bool):
+                        raise ApiError(
+                            "'backlight.enabled' must be true or false."
+                        )
+                    values["enabled"] = raw["enabled"]
+                if "brightness" in raw:
+                    values["brightness"] = self._int_value(
+                        "brightness", raw["brightness"], 1, 100
+                    )
+                if "night_brightness" in raw:
+                    values["night_brightness"] = self._int_value(
+                        "night_brightness",
+                        raw["night_brightness"],
+                        0,
+                        100,
+                    )
+                if "night_start" in raw:
+                    try:
+                        values["night_start"] = parse_time(raw["night_start"])
+                    except SettingsError as error:
+                        raise ApiError(str(error)) from error
+                if "night_end" in raw:
+                    try:
+                        values["night_end"] = parse_time(raw["night_end"])
+                    except SettingsError as error:
+                        raise ApiError(str(error)) from error
+                if "wake_seconds" in raw:
+                    values["wake_seconds"] = self._int_value(
+                        "wake_seconds", raw["wake_seconds"], 0, 300
+                    )
+                if "night_dimming" in raw:
+                    if not isinstance(raw["night_dimming"], bool):
+                        raise ApiError(
+                            "'night_dimming' must be true or false."
+                        )
+                    if not raw["night_dimming"]:
+                        values["night_brightness"] = values.get(
+                            "brightness", current_bl.brightness
+                        )
+                changes["backlight"] = replace(current_bl, **values)
+
+            updated = replace(current, **changes)
+            updated = sync_night_times(updated)
+            try:
+                save_settings(updated, self.settings_path)
+            except OSError as error:
+                raise ApiError(
+                    "The clock could not save the settings.", 500
+                ) from error
+            self._settings = updated
+            if self._on_change is not None:
+                try:
+                    self._on_change(updated)
+                except Exception:
+                    LOG.exception("Could not apply settings change")
+            LOG.info("Settings updated from web: %s", ", ".join(changes))
+            return updated
+
+
 class _CalendarRequestHandler(BaseHTTPRequestHandler):
     """Request handler shared by the API server (one per bound server)."""
 
     manager: CalendarManager
     wifi: Optional[WifiManager] = None
+    sound_preview: Optional[SoundPreview] = None
+    settings_manager: Optional[SettingsManager] = None
     protocol_version = "HTTP/1.1"
 
     def log_message(self, format: str, *args: object) -> None:
@@ -254,17 +715,20 @@ class _CalendarRequestHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _read_json(self) -> Any:
+    def _read_body(self, max_bytes: int) -> bytes:
         length_header = self.headers.get("Content-Length")
         if length_header is None:
-            return {}
+            return b""
         try:
             length = int(length_header)
         except ValueError as error:
             raise ApiError("Invalid Content-Length header.") from error
-        if length < 0 or length > MAX_BODY_BYTES:
+        if length < 0 or length > max_bytes:
             raise ApiError("Request body is too large.", 413)
-        raw = self.rfile.read(length)
+        return self.rfile.read(length)
+
+    def _read_json(self) -> Any:
+        raw = self._read_body(MAX_BODY_BYTES)
         if not raw:
             return {}
         try:
@@ -321,6 +785,130 @@ class _CalendarRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(200, {"ok": True, "removed": removed})
                 return
 
+            if method in ("POST", "PUT") and path.startswith(prefix):
+                name = urllib.parse.unquote(path[len(prefix) :])
+                if not name.strip():
+                    raise ApiError("Calendar name is required.")
+                calendar = self.manager.update_calendar(
+                    name, self._read_json()
+                )
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "calendar": calendar_public_payload(calendar),
+                    },
+                )
+                return
+
+            if method == "GET" and path == "/api/sounds":
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "sounds": self.manager.sounds.list(),
+                    },
+                )
+                return
+
+            if method == "POST" and path == "/api/sounds":
+                query = urllib.parse.parse_qs(
+                    urllib.parse.urlsplit(self.path).query
+                )
+                raw_name = (query.get("name") or [""])[0]
+                data = self._read_body(MAX_SOUND_BYTES)
+                try:
+                    sound = self.manager.sounds.add(raw_name, data)
+                except SoundError as error:
+                    raise ApiError(error.message, error.status) from error
+                self._send_json(201, {"ok": True, "sound": sound})
+                return
+
+            sounds_prefix = "/api/sounds/"
+            if (
+                method == "POST"
+                and path.startswith(sounds_prefix)
+                and path.endswith("/test")
+            ):
+                raw_name = urllib.parse.unquote(
+                    path[len(sounds_prefix) : -len("/test")]
+                )
+                if not raw_name.strip():
+                    raise ApiError("Sound name is required.")
+                try:
+                    normalized = normalize_sound_name(raw_name)
+                except ValueError as error:
+                    raise ApiError(str(error)) from error
+                if not self.manager.sounds.exists(normalized):
+                    raise ApiError("Sound not found.", 404)
+                preview = self.sound_preview
+                if preview is None:
+                    raise ApiError(
+                        "Sound preview is not available on this clock.", 503
+                    )
+                try:
+                    preview.play(normalized, 5.0)
+                except (OSError, ValueError) as error:
+                    raise ApiError("Could not play the sound on the clock.", 500) from error
+                played_seconds = round(
+                    float(getattr(preview, "last_playback_seconds", 5.0)), 2
+                )
+                if played_seconds <= 0:
+                    played_seconds = 5.0
+                self._send_json(
+                    202,
+                    {
+                        "ok": True,
+                        "playing": normalized,
+                        "seconds": played_seconds,
+                    },
+                )
+                return
+
+            sounds_prefix = "/api/sounds/"
+            if method == "DELETE" and path.startswith(sounds_prefix):
+                raw_name = urllib.parse.unquote(
+                    path[len(sounds_prefix) :]
+                )
+                if not raw_name.strip():
+                    raise ApiError("Sound name is required.")
+                try:
+                    normalized = normalize_sound_name(raw_name)
+                except ValueError as error:
+                    raise ApiError(str(error)) from error
+                for calendar in self.manager.calendars:
+                    if calendar.sound == normalized:
+                        raise ApiError(
+                            f"Sound '{normalized}' is used by calendar "
+                            f"'{calendar.name}' and cannot be removed.",
+                            409,
+                        )
+                try:
+                    removed = self.manager.sounds.delete(normalized)
+                except SoundError as error:
+                    raise ApiError(error.message, error.status) from error
+                self._send_json(200, {"ok": True, "removed": removed})
+                return
+
+            if method == "GET" and path == "/api/settings":
+                if self.settings_manager is None:
+                    raise ApiError(
+                        "Settings management is not available on this clock.",
+                        503,
+                    )
+                self._send_json(200, self.settings_manager.payload())
+                return
+
+            if method == "POST" and path == "/api/settings":
+                if self.settings_manager is None:
+                    raise ApiError(
+                        "Settings management is not available on this clock.",
+                        503,
+                    )
+                self.settings_manager.update(self._read_json())
+                self._send_json(200, self.settings_manager.payload())
+                return
+
             if method == "GET" and path == "/api/wifi":
                 if self.wifi is None:
                     raise ApiError(
@@ -333,6 +921,38 @@ class _CalendarRequestHandler(BaseHTTPRequestHandler):
                     raise ApiError(str(error), 502) from error
                 self._send_json(
                     200,
+                    {
+                        "ok": True,
+                        "networks": [
+                            network.payload() for network in networks
+                        ],
+                    },
+                )
+                return
+
+            if method == "POST" and path == "/api/wifi/add":
+                if self.wifi is None:
+                    raise ApiError(
+                        "Wi-Fi management is not available on this clock.",
+                        503,
+                    )
+                payload = self._read_json()
+                ssid = payload.get("ssid") if isinstance(payload, dict) else None
+                password = (
+                    payload.get("password", "")
+                    if isinstance(payload, dict)
+                    else ""
+                )
+                if not isinstance(ssid, str) or not ssid.strip():
+                    raise ApiError("Network name is required.")
+                if not isinstance(password, str):
+                    raise ApiError("Password must be text.")
+                try:
+                    networks = self.wifi.add_network(ssid, password)
+                except WifiError as error:
+                    raise ApiError(str(error), 400) from error
+                self._send_json(
+                    201,
                     {
                         "ok": True,
                         "networks": [
@@ -388,6 +1008,9 @@ class _CalendarRequestHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         self._handle("POST")
 
+    def do_PUT(self) -> None:
+        self._handle("PUT")
+
     def do_DELETE(self) -> None:
         self._handle("DELETE")
 
@@ -401,11 +1024,18 @@ class ClockWebServer:
         host: str = "0.0.0.0",
         port: int = 8080,
         wifi: Optional[WifiManager] = None,
+        sound_preview: Optional[SoundPreview] = None,
+        settings_manager: Optional[SettingsManager] = None,
     ):
         handler = type(
             "_BoundCalendarHandler",
             (_CalendarRequestHandler,),
-            {"manager": manager, "wifi": wifi},
+            {
+                "manager": manager,
+                "wifi": wifi,
+                "sound_preview": sound_preview,
+                "settings_manager": settings_manager,
+            },
         )
         self._httpd = ThreadingHTTPServer((host, port), handler)
         self._httpd.daemon_threads = True

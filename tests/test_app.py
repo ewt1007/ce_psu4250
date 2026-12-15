@@ -951,6 +951,45 @@ class ManualAlarmTests(unittest.TestCase):
         app.render(NOW + timedelta(milliseconds=950))
         self.assertNotEqual(first, bytes(app.canvas.pixels))
 
+    def test_apply_settings_updates_display_and_alarm_settings(self):
+        settings = Settings(
+            timezone="EST",
+            font="classic",
+            snooze_minutes=9,
+            audio_volume=75,
+        )
+        controller = AlarmController(settings, now=NOW)
+        app = ClockApp(
+            settings=settings,
+            clock=FixedClock(NOW),
+            alarm_controller=controller,
+        )
+        updated = Settings(
+            timezone="EST",
+            font="bold",
+            snooze_minutes=14,
+            audio_volume=40,
+            default_alarm=DefaultAlarmSetting(
+                at=time(6, 45), enabled=True, sound="chime"
+            ),
+            backlight=BacklightSettings(
+                enabled=True,
+                brightness=80,
+                night_brightness=80,
+                night_start=time(21, 30),
+                night_end=time(6, 30),
+                wake_seconds=10,
+            ),
+        )
+        app.apply_settings(updated)
+        self.assertEqual(app.settings.font, "bold")
+        self.assertEqual(app.alarm.settings.snooze_minutes, 14)
+        self.assertEqual(app._default_alarm_setting().at, time(6, 45))
+        self.assertEqual(app._backlight_schedule.brightness, 80)
+        self.assertEqual(app._backlight_schedule.night_brightness, 80)
+        app.render(NOW)
+        self.assertIn("next_alarm_headline", app._text_cache)
+
     def test_default_alarm_is_the_first_schedule_row(self):
         app = ClockApp(
             settings=Settings(timezone="EST"),

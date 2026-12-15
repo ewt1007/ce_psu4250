@@ -11,10 +11,18 @@
     <div class="page">
       <header class="topbar">
         <div class="container topbar__inner">
-          <a class="brand" href="/board">
+          <a class="brand" href="/dashboard">
             <span class="brand__mark" aria-hidden="true">C</span>
-            <span class="brand__text">CE-PSU4250 <span>· Setup</span></span>
+            <span class="brand__text">CE-PSU4250 <span>· Clock</span></span>
           </a>
+          <nav class="topnav" aria-label="Main navigation">
+            <a href="/dashboard">Dashboard</a>
+            <a href="/settings">Settings</a>
+            <a href="/settings/calendars" aria-current="page">Calendars</a>
+            <a href="/settings/alarms">Alarms</a>
+            <a href="/settings/wifi">Wi-Fi</a>
+            <a href="/board">Board</a>
+          </nav>
           <div class="topbar__actions">
             <span class="user-chip">
               <span class="user-chip__avatar" data-user-avatar aria-hidden="true">?</span>
@@ -26,41 +34,12 @@
       </header>
 
       <main class="container">
-        <nav class="stepper" aria-label="Setup progress">
-          <div class="step step--done">
-            <span class="step__num" aria-hidden="true">✓</span>
-            <span class="step__label">Sign in</span>
-          </div>
-          <span class="step__sep" aria-hidden="true"></span>
-          <div class="step step--done">
-            <span class="step__num" aria-hidden="true">✓</span>
-            <span class="step__label">Connect board</span>
-          </div>
-          <span class="step__sep" aria-hidden="true"></span>
-          <div class="step step--done">
-            <span class="step__num" aria-hidden="true">✓</span>
-            <span class="step__label">Clock address</span>
-          </div>
-          <span class="step__sep" aria-hidden="true"></span>
-          <div class="step step--active">
-            <span class="step__num" aria-hidden="true">4</span>
-            <span class="step__label">Calendars</span>
-          </div>
-          <span class="step__sep" aria-hidden="true"></span>
-          <div class="step">
-            <span class="step__num" aria-hidden="true">5</span>
-            <span class="step__label">Wi-Fi order</span>
-          </div>
-        </nav>
-
         <div class="center-wrap">
           <section class="card card--wide" aria-labelledby="calendars-title">
             <div class="card__header">
-              <span class="card__eyebrow">Step 4 of 5</span>
+              <span class="card__eyebrow">Settings</span>
               <h1 id="calendars-title" class="card__title">Google Calendars</h1>
-              <p class="card__subtitle">
-                Add the Google Calendars that should schedule alarms on the clock.
-              </p>
+              <p class="card__subtitle">Calendars on the clock and their alarm rules.</p>
             </div>
 
             <div class="alert alert--info" id="calendar-alert" role="status" aria-live="polite">
@@ -80,112 +59,6 @@
               </span>
             </div>
 
-            <div class="hint-box">
-              <span class="hint-box__icon" aria-hidden="true">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
-              </span>
-              <span>
-                In Google Calendar, open <strong>Settings → Settings for my calendars → [calendar] → Integrate calendar</strong>
-                and copy the <strong>Secret address in iCal format</strong>. Paste it below. The clock stores
-                it privately and never sends it back to this page.
-              </span>
-            </div>
-
-            <h2 class="section-title">Add a calendar</h2>
-            <form id="calendar-form" novalidate>
-              <div class="field">
-                <label class="field__label" for="calendar-name">Calendar name</label>
-                <input
-                  class="input"
-                  id="calendar-name"
-                  name="name"
-                  type="text"
-                  autocomplete="off"
-                  spellcheck="false"
-                  placeholder="Class"
-                  maxlength="64"
-                  aria-describedby="calendar-name-hint calendar-name-error"
-                />
-                <p class="field__error" id="calendar-name-error" role="alert">
-                  <span data-error-text></span>
-                </p>
-                <p class="field__hint" id="calendar-name-hint">
-                  This is the event type used for the alarm rule, for example <code>Class</code> or <code>Work</code>.
-                </p>
-              </div>
-
-              <div class="field">
-                <label class="field__label" for="calendar-url">Secret iCal URL</label>
-                <input
-                  class="input input--mono"
-                  id="calendar-url"
-                  name="url"
-                  type="text"
-                  inputmode="url"
-                  autocomplete="off"
-                  autocapitalize="off"
-                  spellcheck="false"
-                  placeholder="https://calendar.google.com/calendar/ical/…/basic.ics"
-                  aria-describedby="calendar-url-hint calendar-url-error"
-                />
-                <p class="field__error" id="calendar-url-error" role="alert">
-                  <span data-error-text></span>
-                </p>
-                <p class="field__hint" id="calendar-url-hint">
-                  Read-only secret address. It is written to the clock only, with owner-only permissions.
-                </p>
-              </div>
-
-              <div class="field-grid">
-                <div class="field">
-                  <label class="field__label" for="calendar-minutes">Minutes before</label>
-                  <input
-                    class="input"
-                    id="calendar-minutes"
-                    name="minutes_before"
-                    type="number"
-                    min="0"
-                    max="720"
-                    step="1"
-                    value="15"
-                    aria-describedby="calendar-minutes-error"
-                  />
-                  <p class="field__error" id="calendar-minutes-error" role="alert">
-                    <span data-error-text></span>
-                  </p>
-                </div>
-
-                <div class="field">
-                  <label class="field__label" for="calendar-sound">Alarm sound</label>
-                  <select class="input" id="calendar-sound" name="sound">
-                    <option value="beep">Beep</option>
-                    <option value="chime">Chime</option>
-                    <option value="pulse">Pulse</option>
-                    <option value="rise">Rise</option>
-                    <option value="bell">Bell</option>
-                    <option value="siren">Siren</option>
-                  </select>
-                </div>
-              </div>
-
-              <label class="check">
-                <input type="checkbox" id="calendar-auto" name="auto_alarm" checked />
-                <span>
-                  Schedule automatic wake-up alarms
-                  <span class="text-muted">(first morning event only)</span>
-                </span>
-              </label>
-
-              <div class="btn-row mt-2">
-                <button type="submit" class="btn btn--primary" id="add-calendar-btn">
-                  <span class="spinner" aria-hidden="true"></span>
-                  <span class="btn__label">Add calendar</span>
-                </button>
-              </div>
-            </form>
-
-            <hr class="divider" />
-
             <div class="section-head">
               <div>
                 <h2 class="section-title">Calendars on the clock</h2>
@@ -197,20 +70,14 @@
                   <span class="spinner" aria-hidden="true"></span>
                   <span class="btn__label">Sync now</span>
                 </button>
+                <a class="btn btn--primary btn--small btn--icon" id="add-calendar-btn" href="/settings/calendars/add" aria-label="Add calendar" title="Add calendar">+</a>
               </div>
             </div>
 
             <div class="calendar-list" id="calendar-list" aria-live="polite"></div>
 
             <div class="btn-row mt-2">
-              <button type="button" class="btn btn--ghost" id="back-btn">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12" /><polyline points="12 19 5 12 12 5" /></svg>
-                Back to board address
-              </button>
-              <button type="button" class="btn btn--primary" id="wifi-btn">
-                Continue to Wi-Fi priority
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" /></svg>
-              </button>
+              <button type="button" class="btn btn--ghost" id="back-btn">Back to settings</button>
             </div>
           </section>
         </div>

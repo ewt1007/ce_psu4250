@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Root-owned helper for listing and reordering saved Wi-Fi networks.
+"""Root-owned helper for listing, adding, and reordering saved Wi-Fi networks.
 
 The clock service runs as the unprivileged ``debian`` user and cannot access
 the wpa_supplicant control socket or write ``/etc/wpa_supplicant.conf``.  This
@@ -7,16 +7,18 @@ script is installed as ``/usr/local/sbin/oz64-wifi`` with a narrow sudo rule.
 It is invoked with a JSON request on stdin:
 
     {"action": "list"}
+    {"action": "add", "ssid": "Home", "password": "secret"}
     {"action": "order", "order": [1, 0, 2, 3]}
 
 Only the SSID, network id, priority, and flags are returned.  PSKs are never
-read or printed, and the helper cannot add or remove networks.
+read or printed back.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -219,6 +221,98 @@ def apply_order(raw_order: Any) -> list[Network]:
     return read_networks()
 
 
+def validate_new_network(
+    raw_ssid: Any, raw_password: Any, networks: list[Network]
+) -> tuple[str, str]:
+    if not isinstance(raw_ssid, str):
+        raise WifiError("Network name is required")
+    ssid = raw_ssid.strip()
+    if not ssid:
+        raise WifiError("Network name is required")
+    if len(ssid.encode("utf-8")) > 32:
+        raise WifiError("Network name is too long (max 32 bytes)")
+    if any(ord(ch) < 32 or ch in '"\\' for ch in ssid):
+        raise WifiError("Network name contains unsupported characters")
+    if any(network.ssid == ssid for network in networks):
+        raise WifiError(f"The network '{ssid}' is already saved")
+
+    if raw_password is None:
+        raw_password = ""
+    if not isinstance(raw_password, str):
+        raise WifiError("Password must be text")
+    password = raw_password
+    if password:
+        if any(ord(ch) < 32 or ch in '"\\' for ch in password):
+            raise WifiError("Password contains unsupported characters")
+        is_hex_psk = len(password) == 64 and bool(
+            re.fullmatch(r"[0-9a-fA-F]{64}", password)
+        )
+        if not is_hex_psk and not 8 <= len(password) <= 63:
+            raise WifiError("Password must be 8 to 63 characters")
+    return ssid, password
+
+
+def _expect_ok(output: str, action: str) -> None:
+    lines = [line.strip() for line in (output or "").splitlines() if line.strip()]
+    if not lines or lines[-1] != "OK":
+        raise WifiError(f"Could not {action} on the clock")
+
+
+def add_network(raw_ssid: Any, raw_password: Any) -> list[Network]:
+    networks = read_networks()
+    ssid, password = validate_new_network(raw_ssid, raw_password, networks)
+
+    added = _run_wpa("add_network").strip().splitlines()
+    network_id = added[-1].strip() if added else ""
+    if not network_id.isdigit():
+        raise WifiError("Could not allocate a saved network entry")
+
+    try:
+        _expect_ok(
+            _run_wpa(
+                "set_network", network_id, "ssid", f'"{ssid}"'
+            ),
+            "save the network name",
+        )
+        if password:
+            _expect_ok(
+                _run_wpa(
+                    "set_network", network_id, "psk", f'"{password}"'
+                ),
+                "save the network password",
+            )
+        else:
+            _expect_ok(
+                _run_wpa(
+                    "set_network", network_id, "key_mgmt", "NONE"
+                ),
+                "save the open network",
+            )
+        priorities = [network.priority for network in networks]
+        if priorities:
+            lowest = min(priorities)
+            priority = lowest - 10 if lowest > 0 else lowest - 1
+        else:
+            priority = 0
+        _expect_ok(
+            _run_wpa(
+                "set_network", network_id, "priority", str(priority)
+            ),
+            "save the network order",
+        )
+    except WifiError:
+        try:
+            _run_wpa("remove_network", network_id)
+        except Exception:
+            pass
+        raise
+
+    _save_backup()
+    _expect_ok(_run_wpa("save_config"), "save the Wi-Fi configuration")
+    _secure_permissions(CONFIG_PATH)
+    return read_networks()
+
+
 def _read_request() -> dict[str, Any]:
     raw = sys.stdin.buffer.read(MAX_INPUT_BYTES + 1)
     if len(raw) > MAX_INPUT_BYTES:
@@ -238,6 +332,10 @@ def main() -> int:
         action = request.get("action")
         if action == "list":
             networks = read_networks()
+        elif action == "add":
+            networks = add_network(
+                request.get("ssid"), request.get("password", "")
+            )
         elif action == "order":
             networks = apply_order(request.get("order"))
         else:

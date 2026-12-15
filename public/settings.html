@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Settings · CE-PSU4250</title>
+    <link rel="stylesheet" href="/css/styles.css" />
+  </head>
+  <body>
+    <div class="page">
+      <header class="topbar">
+        <div class="container topbar__inner">
+          <a class="brand" href="/dashboard">
+            <span class="brand__mark" aria-hidden="true">C</span>
+            <span class="brand__text">CE-PSU4250 <span>· Clock</span></span>
+          </a>
+          <nav class="topnav" aria-label="Main navigation">
+            <a href="/dashboard">Dashboard</a>
+            <a href="/settings" aria-current="page">Settings</a>
+            <a href="/settings/calendars">Calendars</a>
+            <a href="/settings/alarms">Alarms</a>
+            <a href="/settings/wifi">Wi-Fi</a>
+            <a href="/board">Board</a>
+          </nav>
+          <div class="topbar__actions">
+            <span class="user-chip">
+              <span class="user-chip__avatar" data-user-avatar aria-hidden="true">?</span>
+              <span class="user-chip__name" data-user-name>User</span>
+            </span>
+            <button type="button" class="btn btn--ghost" data-action="logout">Log out</button>
+          </div>
+        </div>
+      </header>
+
+      <main class="container dashboard">
+        <div class="dashboard__header">
+          <span class="card__eyebrow">Clock settings</span>
+          <h1 class="dashboard__title">Settings</h1>
+          <p class="dashboard__subtitle">
+            Choose a setting to open its dedicated page.
+          </p>
+        </div>
+
+        <div class="dashboard-grid">
+          <a class="dash-card" href="/settings/general">
+            <span class="dash-card__icon" aria-hidden="true">⚙</span>
+            <span class="dash-card__body">
+              <span class="dash-card__title">General</span>
+              <span class="dash-card__desc">Timezone, snooze time, audio volume, and location.</span>
+              <span class="dash-card__status">Open general settings</span>
+            </span>
+          </a>
+
+          <a class="dash-card" href="/settings/display">
+            <span class="dash-card__icon" aria-hidden="true">☀</span>
+            <span class="dash-card__body">
+              <span class="dash-card__title">Display</span>
+              <span class="dash-card__desc">Brightness, night dimming with sunrise/sunset, and font.</span>
+              <span class="dash-card__status">Open display settings</span>
+            </span>
+          </a>
+
+          <a class="dash-card" href="/settings/alarms">
+            <span class="dash-card__icon" aria-hidden="true">♪</span>
+            <span class="dash-card__body">
+              <span class="dash-card__title">Alarms</span>
+              <span class="dash-card__desc">Default alarm, alarm sound, and MP3 sound library.</span>
+              <span class="dash-card__status">Open alarm settings</span>
+            </span>
+          </a>
+
+          <a class="dash-card" href="/settings/calendars">
+            <span class="dash-card__icon" aria-hidden="true">▦</span>
+            <span class="dash-card__body">
+              <span class="dash-card__title">Google Calendars</span>
+              <span class="dash-card__desc">View calendars on the clock, add feeds, and edit alarm rules.</span>
+              <span class="dash-card__status">Open calendars</span>
+            </span>
+          </a>
+
+          <a class="dash-card" href="/settings/wifi">
+            <span class="dash-card__icon" aria-hidden="true">≋</span>
+            <span class="dash-card__body">
+              <span class="dash-card__title">Wi-Fi</span>
+              <span class="dash-card__desc">Manage saved networks and the clock's connection order.</span>
+              <span class="dash-card__status">Open Wi-Fi settings</span>
+            </span>
+          </a>
+
+          <a class="dash-card" href="/url">
+            <span class="dash-card__icon" aria-hidden="true">⌂</span>
+            <span class="dash-card__body">
+              <span class="dash-card__title">Clock address</span>
+              <span class="dash-card__desc">Change the address the website uses to reach the clock.</span>
+              <span class="dash-card__status" id="settings-address-status">Open clock address</span>
+            </span>
+          </a>
+
+          <a class="dash-card" href="/board">
+            <span class="dash-card__icon" aria-hidden="true">◉</span>
+            <span class="dash-card__body">
+              <span class="dash-card__title">Board connection</span>
+              <span class="dash-card__desc">Choose the network to connect over and verify the board.</span>
+              <span class="dash-card__status">Open board connection</span>
+            </span>
+          </a>
+        </div>
+      </main>
+
+      <footer class="footer">
+        <div class="container">CE-PSU4250 · Google Calendar Synchronized Alarm Clock</div>
+      </footer>
+    </div>
+
+    <script type="module" src="/js/settings.js"></script>
+  </body>
+</html>

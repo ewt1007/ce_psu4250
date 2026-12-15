@@ -10,6 +10,44 @@ on system fonts or Pillow on the board.
 GLYPH_WIDTH = 5
 GLYPH_HEIGHT = 7
 GLYPH_SPACING = 1
+FONT_TYPES = ("classic", "compact", "wide", "bold")
+_FONT_STYLES = {
+    "classic": (1, 0),
+    "compact": (0, 0),
+    "wide": (2, 0),
+    "bold": (1, 1),
+}
+
+
+def normalize_font(value: object) -> str:
+    """Return a known font style name, falling back to classic."""
+    name = str(value).strip().lower() if value is not None else ""
+    return name if name in _FONT_STYLES else "classic"
+
+
+def validate_font(value: object) -> str:
+    if not isinstance(value, str):
+        raise ValueError("Font must be one of: " + ", ".join(FONT_TYPES))
+    name = value.strip().lower()
+    if name not in _FONT_STYLES:
+        raise ValueError("Font must be one of: " + ", ".join(FONT_TYPES))
+    return name
+
+
+def font_gap_units(font: str = "classic") -> int:
+    return _FONT_STYLES[normalize_font(font)][0]
+
+
+def font_extra_pixels(font: str = "classic") -> int:
+    return _FONT_STYLES[normalize_font(font)][1]
+
+
+def glyph_width(font: str = "classic", scale: int = 1) -> int:
+    return GLYPH_WIDTH * scale + font_extra_pixels(font)
+
+
+def glyph_advance(font: str = "classic", scale: int = 1) -> int:
+    return glyph_width(font, scale) + font_gap_units(font) * scale
 
 GLYPHS = {
     " ": (
@@ -461,25 +499,29 @@ def glyph(character: str) -> tuple[str, str, str, str, str, str, str]:
     return GLYPHS.get(character.upper(), GLYPHS["?"])
 
 
-def text_width(text: str, scale: int = 1) -> int:
+def text_width(text: str, scale: int = 1, font: str = "classic") -> int:
     """Return the drawn width of text in pixels."""
     if not text:
         return 0
-    return (len(text) * (GLYPH_WIDTH + GLYPH_SPACING) - GLYPH_SPACING) * scale
+    style = normalize_font(font)
+    width = glyph_width(style, scale)
+    return width + (len(text) - 1) * glyph_advance(style, scale)
 
 
-def truncate_text(text: str, max_width: int, scale: int = 1) -> str:
+def truncate_text(
+    text: str, max_width: int, scale: int = 1, font: str = "classic"
+) -> str:
     """Cut ``text`` to fit, ending the visible part with a period."""
-    if text_width(text, scale) <= max_width:
+    if text_width(text, scale, font) <= max_width:
         return text
 
     suffix = "."
-    suffix_width = text_width(suffix, scale)
+    suffix_width = text_width(suffix, scale, font)
     if suffix_width > max_width:
         return ""
 
     available = max_width - suffix_width
-    character_step = (GLYPH_WIDTH + GLYPH_SPACING) * scale
+    character_step = glyph_advance(font, scale)
     count = available // character_step
     count = max(0, min(len(text), count))
     return text[:count].rstrip() + suffix

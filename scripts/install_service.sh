@@ -14,6 +14,8 @@ SERVICE_PATH="/etc/systemd/system/oz64-clock.service"
 BACKLIGHT_SERVICE_PATH="/etc/systemd/system/oz64-backlight.service"
 HOTSPOT_SERVICE_PATH="/etc/systemd/system/oz64-hotspot.service"
 HOTSPOT_CONFIG_PATH="/etc/oz64-hotspot.conf"
+CALENDAR_ENV_PATH="/etc/oz64-clock.env"
+CALENDAR_ENV_DIR="/etc/systemd/system/oz64-clock.service.d"
 WIFI_HELPER_PATH="/usr/local/sbin/oz64-wifi"
 WIFI_SUDOERS_PATH="/etc/sudoers.d/oz64-wifi"
 GPIO_RULE_PATH="/etc/udev/rules.d/99-oz64-gpio.rules"
@@ -55,6 +57,11 @@ done
 
 if ! command -v aplay >/dev/null 2>&1; then
     echo "Note: install alsa-utils for alarm audio: sudo apt-get install -y alsa-utils"
+fi
+if ! command -v mpg123 >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
+    echo "Installing mpg123 and ffmpeg for MP3 alarm playback..."
+    apt-get update -qq
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq mpg123 ffmpeg
 fi
 
 # The setup hotspot needs hostapd, dnsmasq, iw, and iptables.  Install them if
@@ -145,6 +152,21 @@ ExecStart=/usr/bin/env bash $REPO_DIR/scripts/backlight_setup.sh
 [Install]
 WantedBy=multi-user.target
 EOF
+
+# Secret calendar URLs live only on the clock, never in the repository.  The
+# clock user owns the file (mode 600) so the LAN calendar API can add/remove
+# feeds; systemd still loads it as root.
+if [ ! -f "$CALENDAR_ENV_PATH" ]; then
+    install -o "$CLOCK_USER" -g "$CLOCK_USER" -m 0600 /dev/null "$CALENDAR_ENV_PATH"
+fi
+chown "$CLOCK_USER:$CLOCK_USER" "$CALENDAR_ENV_PATH"
+chmod 0600 "$CALENDAR_ENV_PATH"
+install -d -m 0755 "$CALENDAR_ENV_DIR"
+cat > "$CALENDAR_ENV_DIR/calendar.conf" <<EOF
+[Service]
+EnvironmentFile=$CALENDAR_ENV_PATH
+EOF
+chmod 0644 "$CALENDAR_ENV_DIR/calendar.conf"
 
 cat > "$SERVICE_PATH" <<EOF
 [Unit]

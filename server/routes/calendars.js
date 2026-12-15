@@ -74,6 +74,64 @@ router.post('/', async (req, res) => {
   }
 });
 
+function cleanCalendarEdit(body) {
+  if (!body || typeof body !== 'object') {
+    return { ok: false, error: 'Expected a calendar object.' };
+  }
+  if ('url' in body || 'url_env' in body) {
+    return { ok: false, error: 'Calendar URL cannot be changed here.' };
+  }
+  const value = {};
+  if (body.name !== undefined) {
+    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    if (!name) return { ok: false, error: 'Calendar name is required.' };
+    if (name.length > MAX_NAME) {
+      return { ok: false, error: `Calendar name is too long (max ${MAX_NAME} characters).` };
+    }
+    value.name = name;
+  }
+  if (body.minutes_before !== undefined) {
+    if (!Number.isInteger(body.minutes_before) || body.minutes_before < 0 || body.minutes_before > MAX_MINUTES) {
+      return { ok: false, error: `Minutes before must be a whole number from 0 to ${MAX_MINUTES}.` };
+    }
+    value.minutes_before = body.minutes_before;
+  }
+  if (body.auto_alarm !== undefined) {
+    if (typeof body.auto_alarm !== 'boolean') {
+      return { ok: false, error: 'Auto alarm must be true or false.' };
+    }
+    value.auto_alarm = body.auto_alarm;
+  }
+  if (body.sound !== undefined) {
+    if (typeof body.sound !== 'string' || !body.sound.trim()) {
+      return { ok: false, error: 'Alarm sound is required.' };
+    }
+    value.sound = body.sound.trim().toLowerCase();
+  }
+  if (!Object.keys(value).length) {
+    return { ok: false, error: 'No calendar changes provided.' };
+  }
+  return { ok: true, value };
+}
+
+/** Edit an existing clock calendar's metadata (never its secret URL). */
+router.put('/:name', async (req, res) => {
+  const name = typeof req.params.name === 'string' ? req.params.name.trim() : '';
+  if (!name) return res.status(400).json({ error: 'Calendar name is required.' });
+  const result = cleanCalendarEdit(req.body);
+  if (!result.ok) return res.status(400).json({ error: result.error });
+  try {
+    const data = await callClock(
+      req,
+      `/api/calendars/${encodeURIComponent(name)}`,
+      { method: 'PUT', body: result.value },
+    );
+    return res.json(data);
+  } catch (error) {
+    return handleError(res, error);
+  }
+});
+
 /** Ask the clock to refresh all calendars immediately. */
 router.post('/sync', async (req, res) => {
   try {

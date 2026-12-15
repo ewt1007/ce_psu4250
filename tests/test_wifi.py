@@ -157,6 +157,94 @@ class WifiOrderValidationTests(unittest.TestCase):
         self.assertEqual(calls[-1], ("save_config",))
 
 
+class WifiAddNetworkTests(unittest.TestCase):
+    def setUp(self):
+        self.networks = [
+            wifi_manager.Network(0, "One", 20, False, False),
+            wifi_manager.Network(1, "Two", 10, False, False),
+        ]
+
+    def test_validate_new_network_accepts_valid_credentials(self):
+        ssid, password = wifi_manager.validate_new_network(
+            " Home Wi-Fi ", "secret-pass", self.networks
+        )
+        self.assertEqual(ssid, "Home Wi-Fi")
+        self.assertEqual(password, "secret-pass")
+        ssid, password = wifi_manager.validate_new_network(
+            "Open", "", self.networks
+        )
+        self.assertEqual((ssid, password), ("Open", ""))
+
+    def test_validate_new_network_rejects_duplicates_and_bad_inputs(self):
+        bad = (
+            ("", "password1"),
+            ("One", "password1"),
+            ("x" * 33, "password1"),
+            ('Bad"Name', "password1"),
+            ("Home", "short"),
+            ("Home", "x" * 64 + "z"),
+            ("Home", 'bad"pass'),
+        )
+        for ssid, password in bad:
+            with self.subTest(ssid=ssid, password=password):
+                with self.assertRaises(wifi_manager.WifiError):
+                    wifi_manager.validate_new_network(
+                        ssid, password, self.networks
+                    )
+
+    def test_add_network_sets_ssid_psk_priority_and_saves(self):
+        final = self.networks + [
+            wifi_manager.Network(4, "Home", 0, False, False)
+        ]
+        responses = iter(["4", "OK", "OK", "OK", "OK"])
+        with mock.patch.object(
+            wifi_manager, "read_networks", side_effect=[self.networks, final]
+        ), mock.patch.object(
+            wifi_manager, "_run_wpa", side_effect=lambda *a: next(responses)
+        ) as run, mock.patch.object(
+            wifi_manager, "_save_backup"
+        ) as backup, mock.patch.object(
+            wifi_manager, "_secure_permissions"
+        ) as secure:
+            result = wifi_manager.add_network("Home", "secret-pass")
+
+        self.assertEqual(result, final)
+        backup.assert_called_once()
+        secure.assert_called_once_with(wifi_manager.CONFIG_PATH)
+        calls = [call.args for call in run.call_args_list]
+        self.assertIn(("add_network",), calls)
+        self.assertIn(("set_network", "4", "ssid", '"Home"'), calls)
+        self.assertIn(("set_network", "4", "psk", '"secret-pass"'), calls)
+        self.assertIn(("set_network", "4", "priority", "0"), calls)
+        self.assertEqual(calls[-1], ("save_config",))
+
+    def test_add_open_network_uses_no_key_mgmt(self):
+        responses = iter(["2", "OK", "OK", "OK", "OK"])
+        with mock.patch.object(
+            wifi_manager, "read_networks", side_effect=[self.networks, self.networks]
+        ), mock.patch.object(
+            wifi_manager, "_run_wpa", side_effect=lambda *a: next(responses)
+        ) as run, mock.patch.object(wifi_manager, "_save_backup"), mock.patch.object(
+            wifi_manager, "_secure_permissions"
+        ):
+            wifi_manager.add_network("Open", "")
+        calls = [call.args for call in run.call_args_list]
+        self.assertIn(("set_network", "2", "key_mgmt", "NONE"), calls)
+        self.assertNotIn(("set_network", "2", "psk", '""'), calls)
+
+    def test_failed_add_removes_the_partial_network(self):
+        responses = iter(["4", "OK", "FAIL"])
+        with mock.patch.object(
+            wifi_manager, "read_networks", return_value=self.networks
+        ), mock.patch.object(
+            wifi_manager, "_run_wpa", side_effect=lambda *a: next(responses)
+        ) as run:
+            with self.assertRaises(wifi_manager.WifiError):
+                wifi_manager.add_network("Home", "secret-pass")
+        calls = [call.args for call in run.call_args_list]
+        self.assertIn(("remove_network", "4"), calls)
+
+
 class WifiManagerClientTests(unittest.TestCase):
     def _manager(self, body):
         directory = tempfile.TemporaryDirectory()
@@ -200,6 +288,22 @@ print(json.dumps({"ok": True, "networks": [
         )
         networks = manager.reorder([2, 1])
         self.assertEqual([network.id for network in networks], [2, 1])
+
+    def test_add_sends_network_credentials(self):
+        manager = self._manager(
+            """
+import json, sys
+request = json.load(sys.stdin)
+assert request["action"] == "add"
+assert request["ssid"] == "Home"
+assert request["password"] == "secret-pass"
+print(json.dumps({"ok": True, "networks": [
+    {"id": 3, "ssid": "Home", "priority": 0, "current": False, "disabled": False},
+]}))
+"""
+        )
+        networks = manager.add_network(" Home ", "secret-pass")
+        self.assertEqual(networks[0].ssid, "Home")
 
     def test_helper_error_is_raised(self):
         manager = self._manager(

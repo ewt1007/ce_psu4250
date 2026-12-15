@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Add Wi-Fi network · CE-PSU4250</title>
+    <link rel="stylesheet" href="/css/styles.css" />
+  </head>
+  <body>
+    <div class="page">
+      <header class="topbar">
+        <div class="container topbar__inner">
+          <a class="brand" href="/dashboard">
+            <span class="brand__mark" aria-hidden="true">C</span>
+            <span class="brand__text">CE-PSU4250 <span>· Clock</span></span>
+          </a>
+          <nav class="topnav" aria-label="Main navigation">
+            <a href="/dashboard">Dashboard</a>
+            <a href="/settings">Settings</a>
+            <a href="/settings/calendars">Calendars</a>
+            <a href="/settings/alarms">Alarms</a>
+            <a href="/settings/wifi" aria-current="page">Wi-Fi</a>
+            <a href="/board">Board</a>
+          </nav>
+          <div class="topbar__actions">
+            <span class="user-chip">
+              <span class="user-chip__avatar" data-user-avatar aria-hidden="true">?</span>
+              <span class="user-chip__name" data-user-name>User</span>
+            </span>
+            <button type="button" class="btn btn--ghost" data-action="logout">Log out</button>
+          </div>
+        </div>
+      </header>
+
+      <main class="container">
+        <div class="center-wrap">
+          <section class="card card--wide" aria-labelledby="wifi-add-title">
+            <div class="card__header">
+              <span class="card__eyebrow">Settings · Wi-Fi</span>
+              <h1 id="wifi-add-title" class="card__title">Add a Wi-Fi network</h1>
+              <p class="card__subtitle">Save a network on the clock.</p>
+            </div>
+            <div class="alert alert--info" id="wifi-alert" role="status" aria-live="polite">
+              <span class="alert__icon" aria-hidden="true">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" /><line x1="12" y1="16" x2="12" y2="12" /><line x1="12" y1="8" x2="12.01" y2="8" /></svg>
+              </span>
+              <span data-alert-text></span>
+            </div>
+
+            <form id="wifi-add-form" novalidate>
+              <div class="field">
+                <label class="field__label" for="wifi-new-ssid">Network name (SSID)</label>
+                <input class="input" id="wifi-new-ssid" name="ssid" type="text" autocomplete="off" spellcheck="false" placeholder="Home Wi-Fi" maxlength="32" />
+                <p class="field__error" id="wifi-new-ssid-error" role="alert"><span data-error-text></span></p>
+              </div>
+              <div class="field">
+                <label class="field__label" for="wifi-new-password">Password</label>
+                <div class="input-wrap">
+                  <input class="input input--with-affix" id="wifi-new-password" name="password" type="password" autocomplete="off" spellcheck="false" placeholder="Network password" />
+                  <button type="button" class="affix-btn" id="toggle-new-wifi-password" aria-label="Show password" aria-pressed="false" title="Show password">
+                    <svg data-icon="eye" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></svg>
+                    <svg data-icon="eye-off" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" /><line x1="1" y1="1" x2="23" y2="23" /></svg>
+                  </button>
+                </div>
+                <p class="field__error" id="wifi-new-password-error" role="alert"><span data-error-text></span></p>
+                <p class="field__hint">Sent only to the clock so it can save the network. Leave blank for an open network.</p>
+              </div>
+              <div class="btn-row mt-2">
+                <button type="submit" class="btn btn--primary" id="add-wifi-btn">
+                  <span class="spinner" aria-hidden="true"></span>
+                  <span class="btn__label">Add network</span>
+                </button>
+                <button type="button" class="btn btn--ghost" id="back-btn">Back to Wi-Fi</button>
+              </div>
+            </form>
+          </section>
+        </div>
+      </main>
+      <footer class="footer"><div class="container">CE-PSU4250 · Google Calendar Synchronized Alarm Clock</div></footer>
+    </div>
+    <script type="module" src="/js/wifi-add.js"></script>
+  </body>
+</html>

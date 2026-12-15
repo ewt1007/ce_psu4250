@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { validateUrl } from '../middleware/validate.js';
+import { saveLastBoardUrl } from '../store/localState.js';
 
 const router = Router();
 
@@ -20,6 +21,7 @@ router.post('/', (req, res) => {
   if (!result.ok) return res.status(400).json({ error: result.error });
 
   req.session.url = result.value;
+  saveLastBoardUrl(result.value);
   req.session.save((err) => {
     if (err) return res.status(500).json({ error: 'Could not save the URL.' });
     return res.json({ url: result.value });
@@ -29,6 +31,7 @@ router.post('/', (req, res) => {
 /** Clear the stored URL. */
 router.delete('/', (req, res) => {
   req.session.url = '';
+  saveLastBoardUrl('');
   req.session.save((err) => {
     if (err) return res.status(500).json({ error: 'Could not clear the URL.' });
     return res.json({ url: '' });

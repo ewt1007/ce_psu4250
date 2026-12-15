@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Add calendar · CE-PSU4250</title>
+    <link rel="stylesheet" href="/css/styles.css" />
+  </head>
+  <body>
+    <div class="page">
+      <header class="topbar">
+        <div class="container topbar__inner">
+          <a class="brand" href="/dashboard">
+            <span class="brand__mark" aria-hidden="true">C</span>
+            <span class="brand__text">CE-PSU4250 <span>· Clock</span></span>
+          </a>
+          <nav class="topnav" aria-label="Main navigation">
+            <a href="/dashboard">Dashboard</a>
+            <a href="/settings">Settings</a>
+            <a href="/settings/calendars" aria-current="page">Calendars</a>
+            <a href="/settings/alarms">Alarms</a>
+            <a href="/settings/wifi">Wi-Fi</a>
+            <a href="/board">Board</a>
+          </nav>
+          <div class="topbar__actions">
+            <span class="user-chip">
+              <span class="user-chip__avatar" data-user-avatar aria-hidden="true">?</span>
+              <span class="user-chip__name" data-user-name>User</span>
+            </span>
+            <button type="button" class="btn btn--ghost" data-action="logout">Log out</button>
+          </div>
+        </div>
+      </header>
+
+      <main class="container">
+        <div class="center-wrap">
+          <section class="card card--wide" aria-labelledby="calendar-add-title">
+            <div class="card__header">
+              <span class="card__eyebrow">Settings · Calendars</span>
+              <h1 id="calendar-add-title" class="card__title">Add a Google Calendar</h1>
+              <p class="card__subtitle">Add a calendar feed and choose its alarm rule.</p>
+            </div>
+            <div class="alert alert--info" id="calendar-alert" role="status" aria-live="polite">
+              <span class="alert__icon" aria-hidden="true">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" /><line x1="12" y1="16" x2="12" y2="12" /><line x1="12" y1="8" x2="12.01" y2="8" /></svg>
+              </span>
+              <span data-alert-text></span>
+            </div>
+
+            <div class="hint-box">
+              <span class="hint-box__icon" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
+              </span>
+              <span>
+                In Google Calendar, open <strong>Settings → Settings for my calendars → [calendar] → Integrate calendar</strong>
+                and copy the <strong>Secret address in iCal format</strong>.
+              </span>
+            </div>
+
+            <form id="calendar-form" novalidate>
+              <div class="field">
+                <label class="field__label" for="calendar-name">Calendar name</label>
+                <input class="input" id="calendar-name" name="name" type="text" autocomplete="off" spellcheck="false" placeholder="Class" maxlength="64" />
+                <p class="field__error" id="calendar-name-error" role="alert"><span data-error-text></span></p>
+              </div>
+              <div class="field">
+                <label class="field__label" for="calendar-url">Secret iCal URL</label>
+                <input class="input input--mono" id="calendar-url" name="url" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics" />
+                <p class="field__error" id="calendar-url-error" role="alert"><span data-error-text></span></p>
+              </div>
+              <div class="field-grid">
+                <div class="field">
+                  <label class="field__label" for="calendar-minutes">Minutes before</label>
+                  <input class="input" id="calendar-minutes" name="minutes_before" type="number" min="0" max="720" step="1" value="15" />
+                  <p class="field__error" id="calendar-minutes-error" role="alert"><span data-error-text></span></p>
+                </div>
+                <div class="field">
+                  <label class="field__label" for="calendar-sound">Alarm sound</label>
+                  <select class="input" id="calendar-sound" name="sound">
+                    <option value="beep">Beep</option>
+                    <option value="chime">Chime</option>
+                    <option value="pulse">Pulse</option>
+                    <option value="rise">Rise</option>
+                    <option value="bell">Bell</option>
+                    <option value="siren">Siren</option>
+                  </select>
+                </div>
+              </div>
+              <label class="check">
+                <input type="checkbox" id="calendar-auto" name="auto_alarm" checked />
+                <span>Schedule automatic wake-up alarms <span class="text-muted">(first morning event only)</span></span>
+              </label>
+              <div class="btn-row mt-2">
+                <button type="submit" class="btn btn--primary" id="add-calendar-btn">
+                  <span class="spinner" aria-hidden="true"></span>
+                  <span class="btn__label">Add calendar</span>
+                </button>
+                <button type="button" class="btn btn--ghost" id="back-btn">Back to calendars</button>
+              </div>
+            </form>
+          </section>
+        </div>
+      </main>
+      <footer class="footer"><div class="container">CE-PSU4250 · Google Calendar Synchronized Alarm Clock</div></footer>
+    </div>
+    <script type="module" src="/js/calendar-add.js"></script>
+  </body>
+</html>

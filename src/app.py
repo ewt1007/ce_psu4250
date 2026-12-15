@@ -677,12 +677,12 @@ class ClockApp:
             )
 
         for scale in (DATE_SCALE, DATE_FALLBACK_SCALE):
-            width = text_width(text, scale)
+            width = text_width(text, scale, self.settings.font)
             if width <= self.canvas.width - 2 * DATE_MARGIN:
                 break
 
         x = (self.canvas.width - width) // 2
-        self.canvas.draw_text(x, y, text, scale, DATE_COLOR)
+        self.canvas.draw_text(x, y, text, scale, DATE_COLOR, font=self.settings.font)
         self._date_signature = text
         self._date_y = y
 
@@ -700,7 +700,16 @@ class ClockApp:
     ) -> None:
         """Draw text only when it changes, erasing the previous text first."""
         erase_color = self._background if background is None else background
-        signature = (text, scale, color, align, margin, center_x, erase_color)
+        signature = (
+            text,
+            scale,
+            color,
+            align,
+            margin,
+            center_x,
+            erase_color,
+            self.settings.font,
+        )
         if self._text_cache.get(key) == signature:
             return
 
@@ -708,7 +717,7 @@ class ClockApp:
         if previous_box is not None:
             self.canvas.fill_rect(*previous_box, erase_color)
 
-        width = text_width(text, scale)
+        width = text_width(text, scale, self.settings.font)
         height = GLYPH_HEIGHT * scale
         if align == "center":
             anchor = self.canvas.width // 2 if center_x is None else center_x
@@ -720,7 +729,7 @@ class ClockApp:
         else:
             raise ValueError(f"Unknown text alignment: {align}")
 
-        self.canvas.draw_text(x, y, text, scale, color)
+        self.canvas.draw_text(x, y, text, scale, color, font=self.settings.font)
         self._text_cache[key] = signature
         self._text_boxes[key] = (x - 2, y - 2, width + 4, height + 4)
 
@@ -825,12 +834,12 @@ class ClockApp:
         headline_scale = 4
         while (
             headline_scale > 3
-            and text_width(display.headline, headline_scale) > max_width
+            and text_width(display.headline, headline_scale, self.settings.font) > max_width
         ):
             headline_scale -= 1
 
         if (
-            text_width(display.headline, headline_scale) <= max_width
+            text_width(display.headline, headline_scale, self.settings.font) <= max_width
             or not display.name_text
         ):
             self._hide_cached_text("next_alarm_time")
@@ -858,7 +867,7 @@ class ClockApp:
                 margin=left,
             )
             name_x = (
-                left + text_width(display.time_text, split_scale) + 18
+                left + text_width(display.time_text, split_scale, self.settings.font) + 18
             )
             self._draw_cached_text(
                 "next_alarm_name",
@@ -866,6 +875,7 @@ class ClockApp:
                     display.name_text,
                     max(1, right - name_x),
                     split_scale,
+                    self.settings.font,
                 ),
                 NEXT_ALARM_HEADLINE_Y,
                 split_scale,
@@ -878,7 +888,7 @@ class ClockApp:
             detail_scale = 3
             while (
                 detail_scale > 2
-                and text_width(display.detail, detail_scale) > max_width
+                and text_width(display.detail, detail_scale, self.settings.font) > max_width
             ):
                 detail_scale -= 1
             self._draw_cached_text(
@@ -958,7 +968,7 @@ class ClockApp:
         label = active.label if active is not None else "EVENT ALARM"
         self._draw_cached_text(
             "ring_label",
-            truncate_text(label, width - 40, 3),
+            truncate_text(label, width - 40, 3, self.settings.font),
             226,
             3,
             ALARM_TEXT,
@@ -1056,7 +1066,7 @@ class ClockApp:
                 y = 134 + index * 36
                 self._draw_cached_text(
                     f"summary_event_name_{index}",
-                    truncate_text(event.name, 224, 2),
+                    truncate_text(event.name, 224, 2, self.settings.font),
                     y,
                     2,
                     SUMMARY_TEXT,
@@ -1134,7 +1144,7 @@ class ClockApp:
         event_color = SCHEDULE_ALARM_ON if alarm_on else SCHEDULE_MUTED
         name_x = (
             SCHEDULE_TIME_X
-            + text_width(time_text, 2)
+            + text_width(time_text, 2, self.settings.font)
             + SCHEDULE_NAME_GAP
         )
 
@@ -1144,6 +1154,7 @@ class ClockApp:
             time_text,
             2,
             event_color,
+            font=self.settings.font,
         )
         self.canvas.draw_text(
             name_x,
@@ -1151,19 +1162,21 @@ class ClockApp:
             display_name,
             2,
             event_color,
+            font=self.settings.font,
         )
 
         if selected:
             arrow_y = y + (
                 row_height - GLYPH_HEIGHT * SCHEDULE_ARROW_SCALE
             ) // 2
-            arrow_x = name_x + text_width(display_name, 2) + 8
+            arrow_x = name_x + text_width(display_name, 2, self.settings.font) + 8
             self.canvas.draw_text(
                 arrow_x,
                 arrow_y,
                 SCHEDULE_ARROW,
                 SCHEDULE_ARROW_SCALE,
                 SCHEDULE_ACCENT,
+                font=self.settings.font,
             )
 
     def _render_schedule_rows(self, moment: datetime) -> None:
@@ -1195,11 +1208,11 @@ class ClockApp:
             selected = slot == self.schedule_index
             name_x = (
                 SCHEDULE_TIME_X
-                + text_width(time_text, 2)
+                + text_width(time_text, 2, self.settings.font)
                 + SCHEDULE_NAME_GAP
             )
             arrow_width = (
-                text_width(SCHEDULE_ARROW, SCHEDULE_ARROW_SCALE) + 8
+                text_width(SCHEDULE_ARROW, SCHEDULE_ARROW_SCALE, self.settings.font) + 8
                 if selected
                 else 0
             )
@@ -1211,7 +1224,7 @@ class ClockApp:
                 - name_x
                 - arrow_width,
             )
-            display_name = truncate_text(name_text, name_width, 2)
+            display_name = truncate_text(name_text, name_width, 2, self.settings.font)
             signature = (
                 key,
                 alarm_on,
@@ -1238,7 +1251,7 @@ class ClockApp:
         background: int,
     ) -> None:
         gap = 18
-        total = sum(text_width(text, 2) for text, _color in hints)
+        total = sum(text_width(text, 2, self.settings.font) for text, _color in hints)
         total += gap * (len(hints) - 1)
         x = (self.canvas.width - total) // 2
         for index, (text, color) in enumerate(hints):
@@ -1252,7 +1265,7 @@ class ClockApp:
                 margin=x,
                 background=background,
             )
-            x += text_width(text, 2) + gap
+            x += text_width(text, 2, self.settings.font) + gap
 
     def _render_schedule_footer(self) -> None:
         self._render_footer_hints(
@@ -1330,7 +1343,7 @@ class ClockApp:
         canvas = self.canvas
         canvas.fill_rect((canvas.width - 80) // 2, 3, 80, 2, ACCENT)
         scale = 4
-        while scale > 2 and text_width(self.message, scale) > canvas.width - 40:
+        while scale > 2 and text_width(self.message, scale, self.settings.font) > canvas.width - 40:
             scale -= 1
         self._draw_cached_text(
             "message_text",
@@ -1427,6 +1440,30 @@ class ClockApp:
             event for event in self.events if event.event_type in allowed
         )
         LOG.info("Calendar sources updated: %d configured", len(calendars))
+
+    def apply_settings(self, settings: Settings) -> None:
+        """Apply settings changed from the website immediately."""
+        self.settings = settings
+        self.summary_seconds = settings.summary_seconds
+        if self.alarm is not None:
+            self.alarm.settings = settings
+        self._backlight_schedule = BacklightSchedule(
+            brightness=settings.backlight.brightness,
+            night_brightness=settings.backlight.night_brightness,
+            night_start=settings.backlight.night_start,
+            night_end=settings.backlight.night_end,
+        )
+        if isinstance(self.clock, Clock):
+            self.clock.timezone = resolve_timezone(settings.timezone)
+        self._clear_screen(self._mode_background(self.mode))
+        self.update_backlight()
+        LOG.info(
+            "Settings applied: timezone=%s font=%s volume=%s snooze=%s",
+            settings.timezone,
+            settings.font,
+            settings.audio_volume,
+            settings.snooze_minutes,
+        )
 
     def reload_buttons(self) -> None:
         """Re-open the GPIO buttons, clearing any stuck debounce state."""

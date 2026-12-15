@@ -1,7 +1,7 @@
 """Client for the clock's root-owned Wi-Fi network helper.
 
-The helper is installed as ``/usr/local/sbin/oz64-wifi`` and allows only two
-actions: list saved networks and reorder their priorities.  It runs as root so
+The helper is installed as ``/usr/local/sbin/oz64-wifi`` and allows three
+actions: list saved networks, add a saved network, and reorder priorities.  It runs as root so
 it can talk to wpa_supplicant and rewrite ``/etc/wpa_supplicant.conf``; the
 clock service itself remains unprivileged.
 """
@@ -117,6 +117,17 @@ class WifiManager:
 
     def list_networks(self) -> tuple[WifiNetwork, ...]:
         return self._call({"action": "list"})
+
+    def add_network(
+        self, ssid: str, password: str = ""
+    ) -> tuple[WifiNetwork, ...]:
+        if not isinstance(ssid, str) or not ssid.strip():
+            raise WifiError("Network name is required.")
+        if not isinstance(password, str):
+            raise WifiError("Password must be text.")
+        return self._call(
+            {"action": "add", "ssid": ssid.strip(), "password": password}
+        )
 
     def reorder(self, order: Sequence[int]) -> tuple[WifiNetwork, ...]:
         if not order or len(order) > MAX_ORDER:

@@ -14,6 +14,7 @@ from src.display import (
     swap_red_blue,
 )
 from src.font import (
+    FONT_TYPES,
     GLYPH_HEIGHT,
     GLYPH_WIDTH,
     glyph,
@@ -104,6 +105,19 @@ class CanvasTests(unittest.TestCase):
         canvas.draw_text_centered(2, "TEST", 2, WHITE)
         pixels = struct.unpack_from(f"<{canvas.width * canvas.height}H", canvas.pixels)
         self.assertTrue(any(pixel == WHITE for pixel in pixels))
+
+    def test_font_types_change_layout_and_render(self):
+        widths = {font: text_width("ABC", 2, font) for font in FONT_TYPES}
+        self.assertLess(widths["compact"], widths["classic"])
+        self.assertGreater(widths["wide"], widths["classic"])
+        self.assertGreater(widths["bold"], widths["classic"])
+        for font in FONT_TYPES:
+            canvas = Canvas(80, 20, BLACK)
+            canvas.draw_text(2, 2, "A", 2, WHITE, font=font)
+            pixels = struct.unpack_from(
+                f"<{canvas.width * canvas.height}H", canvas.pixels
+            )
+            self.assertTrue(any(pixel == WHITE for pixel in pixels))
 
     def test_swap_red_blue_channels(self):
         self.assertEqual(swap_red_blue(RED), rgb565(0, 0, 255))

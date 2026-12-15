@@ -14,10 +14,10 @@ const alertBox = $('#login-alert');
 const submitBtn = $('#login-submit');
 const toggleBtn = $('#toggle-password');
 
-// If a valid session already exists, skip straight to the board page.
+// If a valid session already exists, skip straight to the dashboard.
 authApi
   .me()
-  .then(() => window.location.replace('/board'))
+  .then(() => window.location.replace('/dashboard'))
   .catch(() => {
     /* Not signed in — stay on the login page. */
   });
