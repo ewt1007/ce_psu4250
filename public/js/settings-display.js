@@ -38,7 +38,27 @@ function syncNightControls() {
   updateOutputs();
 }
 
+const FONT_LABELS = {
+  dejavu_sans: 'DejaVu Sans',
+  dejavu_serif: 'DejaVu Serif',
+  dejavu_mono: 'DejaVu Sans Mono',
+  dejavu_bold: 'DejaVu Sans Bold',
+};
+
+function populateFonts(fonts, current) {
+  const list = Array.isArray(fonts) && fonts.length ? fonts : Object.keys(FONT_LABELS);
+  el.font.replaceChildren();
+  for (const name of list) {
+    const option = document.createElement('option');
+    option.value = name;
+    option.textContent = FONT_LABELS[name] || name;
+    el.font.append(option);
+  }
+  if ([...el.font.options].some((o) => o.value === current)) el.font.value = current;
+}
+
 function fill(data) {
+  populateFonts(data.fonts, data.font);
   el.brightness.value = data.backlight.brightness;
   el.nightBrightness.value = data.backlight.night_brightness;
   el.nightDimming.checked =

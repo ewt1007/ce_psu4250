@@ -487,6 +487,17 @@ Began work on 3D print. Designed body and currently in the process of printing.
 - The test API returns the actual playback duration and the button stays in
   its playing state for that duration.
 
+### Saved locations, one-line geocoding, computer fonts, faster sound test
+
+- General settings now has a saved Locations list with Add/Remove/Use controls
+  and one-line location search/autocomplete (Open-Meteo with Nominatim fallback).
+  Timezone is filled from the selected location and sunrise/sunset times sync
+  automatically.
+- Font options now use real system TTF fonts via Pillow/DejaVu (installed as
+  `python3-pil` and `fonts-dejavu-core`), replacing the synthetic bitmap styles.
+- Test alarm playback starts immediately: MP3 duration is measured with the
+  fast frame parser instead of the ~5 second `ffprobe` call on the board.
+
 ### Settings hub, dedicated setting pages, sunrise/sunset, calendar editing
 
 - Restructured Settings into a hub with dedicated pages: General, Display,

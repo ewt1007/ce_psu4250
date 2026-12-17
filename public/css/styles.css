@@ -1226,6 +1226,63 @@ a:hover {
 
 
 
+
+
+.location-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.location-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 13px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+}
+
+.location-row__main {
+  flex: 1;
+  min-width: 0;
+}
+
+.location-row__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.location-row__name {
+  font-size: 14px;
+  font-weight: 640;
+  word-break: break-word;
+}
+
+.location-row__meta {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.location-row__actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.add-location-panel {
+  margin-top: 12px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-3);
+}
+
 /* --- Settings page --------------------------------------------------------- */
 
 .settings-page {
@@ -1326,6 +1383,50 @@ a:hover {
   opacity: 0.45;
   cursor: not-allowed;
 }
+
+
+
+.suggestion-field {
+  position: relative;
+}
+
+.suggestion-list {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% - 11px);
+  left: 0;
+  right: 0;
+  max-height: 220px;
+  overflow-y: auto;
+  background: var(--surface-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow);
+  padding: 4px;
+}
+
+.suggestion-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  padding: 8px 10px;
+  cursor: pointer;
+}
+
+.suggestion-item:hover,
+.suggestion-item:focus-visible {
+  background: var(--surface-2);
+  outline: none;
+  color: var(--accent);
+}
+
+
 
 /* --- Responsive ------------------------------------------------------------ */
 

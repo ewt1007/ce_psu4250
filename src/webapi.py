@@ -39,6 +39,7 @@ from .settings import (
     Settings,
     SettingsError,
     calendar_public_payload,
+    parse_locations,
     parse_time,
     save_local_calendars,
     save_settings,
@@ -512,6 +513,10 @@ class SettingsManager:
             "latitude",
             "longitude",
             "night_auto",
+            "city",
+            "state",
+            "country",
+            "locations",
         }
         unknown = sorted(set(payload) - allowed)
         if unknown:
@@ -578,6 +583,26 @@ class SettingsManager:
                 if not isinstance(payload["night_auto"], bool):
                     raise ApiError("'night_auto' must be true or false.")
                 changes["night_auto"] = payload["night_auto"]
+
+            for field in ("city", "state", "country"):
+                if field in payload:
+                    value = payload[field]
+                    if not isinstance(value, str):
+                        raise ApiError(f"'{field}' must be text.")
+                    value = value.strip()
+                    if len(value) > 100:
+                        raise ApiError(
+                            f"'{field}' must be 100 characters or fewer."
+                        )
+                    changes[field] = value
+
+            if "locations" in payload:
+                try:
+                    changes["locations"] = parse_locations(
+                        payload["locations"]
+                    )
+                except SettingsError as error:
+                    raise ApiError(str(error)) from error
 
             if "default_alarm" in payload:
                 raw = payload["default_alarm"]

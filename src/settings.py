@@ -44,6 +44,25 @@ class DefaultAlarmSetting:
 
 
 @dataclass(frozen=True)
+class LocationSetting:
+    """One saved place used for timezone and sunrise/sunset scheduling."""
+
+    city: str = ""
+    state: str = ""
+    country: str = ""
+    locations: tuple[LocationSetting, ...] = ()
+    latitude: float = 0.0
+    longitude: float = 0.0
+    timezone: str = ""
+
+    @property
+    def label(self) -> str:
+        return ", ".join(
+            part for part in (self.city, self.state, self.country) if part
+        )
+
+
+@dataclass(frozen=True)
 class CalendarSetting:
     """One read-only calendar source and its alarm rule.
 
@@ -149,10 +168,14 @@ class Settings:
     summary_seconds: int = 10
     sound: bool = True
     audio_volume: int = DEFAULT_AUDIO_VOLUME
-    font: str = "classic"
+    font: str = "dejavu_sans"
     latitude: Optional[float] = None
     longitude: Optional[float] = None
     night_auto: bool = True
+    city: str = ""
+    state: str = ""
+    country: str = ""
+    locations: tuple[LocationSetting, ...] = ()
 
 
 def parse_time(value: object) -> time:
@@ -568,6 +591,61 @@ def calendar_public_payload(calendar: CalendarSetting) -> dict[str, Any]:
     }
 
 
+def parse_locations(value: Any) -> tuple[LocationSetting, ...]:
+    if value is None:
+        return ()
+    if not isinstance(value, list):
+        raise SettingsError("'locations' must be a list")
+    if len(value) > 32:
+        raise SettingsError("Too many saved locations (max 32)")
+    result: list[LocationSetting] = []
+    for item in value:
+        if not isinstance(item, dict):
+            raise SettingsError("Each location must be an object")
+        parts: dict[str, str] = {}
+        for field in ("city", "state", "country", "timezone"):
+            raw = item.get(field, "")
+            if not isinstance(raw, str):
+                raise SettingsError(f"Location '{field}' must be text")
+            raw = raw.strip()
+            if len(raw) > 100:
+                raise SettingsError(
+                    f"Location '{field}' must be 100 characters or fewer"
+                )
+            parts[field] = raw
+        if not parts["city"]:
+            raise SettingsError("Each location needs a city or town")
+        latitude = item.get("latitude")
+        longitude = item.get("longitude")
+        if (
+            isinstance(latitude, bool)
+            or not isinstance(latitude, (int, float))
+            or isinstance(longitude, bool)
+            or not isinstance(longitude, (int, float))
+        ):
+            raise SettingsError("Each location needs numeric coordinates")
+        latitude = float(latitude)
+        longitude = float(longitude)
+        if not -90 <= latitude <= 90 or not -180 <= longitude <= 180:
+            raise SettingsError("Location coordinates are out of range")
+        if parts["timezone"]:
+            try:
+                resolve_timezone(parts["timezone"])
+            except ValueError as error:
+                raise SettingsError(str(error)) from error
+        result.append(
+            LocationSetting(
+                city=parts["city"],
+                state=parts["state"],
+                country=parts["country"],
+                latitude=latitude,
+                longitude=longitude,
+                timezone=parts["timezone"],
+            )
+        )
+    return tuple(result)
+
+
 def load_settings(
     path: Optional[str | Path] = None,
     local_calendars_path: Optional[str | Path] = None,
@@ -665,6 +743,17 @@ def load_settings(
     if not isinstance(night_auto, bool):
         raise SettingsError("'night_auto' must be true or false")
 
+    locations = {}
+    for field in ("city", "state", "country"):
+        value = raw.get(field, "")
+        if not isinstance(value, str):
+            raise SettingsError(f"'{field}' must be text")
+        value = value.strip()
+        if len(value) > 100:
+            raise SettingsError(f"'{field}' must be 100 characters or fewer")
+        locations[field] = value
+    saved_locations = parse_locations(raw.get("locations"))
+
     settings = Settings(
         timezone=timezone,
         rotation=rotation,
@@ -684,6 +773,10 @@ def load_settings(
         latitude=latitude,
         longitude=longitude,
         night_auto=night_auto,
+        city=locations["city"],
+        state=locations["state"],
+        country=locations["country"],
+        locations=saved_locations,
     )
     if local_calendars_path is not None:
         settings = merge_local_calendars(
@@ -735,6 +828,20 @@ def settings_payload(settings: Settings) -> dict[str, Any]:
         "latitude": settings.latitude,
         "longitude": settings.longitude,
         "night_auto": settings.night_auto,
+        "city": settings.city,
+        "state": settings.state,
+        "country": settings.country,
+        "locations": [
+            {
+                "city": location.city,
+                "state": location.state,
+                "country": location.country,
+                "latitude": location.latitude,
+                "longitude": location.longitude,
+                "timezone": location.timezone,
+            }
+            for location in settings.locations
+        ],
     }
 
 

@@ -43,8 +43,10 @@ class AlsaMixerTests(unittest.TestCase):
         mixer = AlsaMixer(command=["amixer", "-c", "test"])
         with mock.patch("src.audio.subprocess.run") as run:
             mixer.set_volume(40)
+            mixer.set_volume(100)
         calls = [call.args[0] for call in run.call_args_list]
-        self.assertEqual(calls[0][-3:], ["sset", "DAC", "40%"])
+        self.assertEqual(calls[0][-3:], ["sset", "DAC", "12"])
+        self.assertEqual(calls[1][-3:], ["sset", "DAC", "31"])
         with self.assertRaises(ValueError):
             mixer.set_volume(101)
         with self.assertRaises(ValueError):

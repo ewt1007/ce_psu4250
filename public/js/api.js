@@ -87,6 +87,11 @@ export const wifiApi = {
   saveOrder: (order) => api('/api/wifi/order', { method: 'POST', body: { order } }),
 };
 
+export const geocodeApi = {
+  search: (q) => api(`/api/geocode?q=${encodeURIComponent(q)}`),
+  reverse: (lat, lon) => api(`/api/geocode/reverse?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`),
+};
+
 export const settingsApi = {
   get: () => api('/api/settings'),
   update: (settings) => api('/api/settings', { method: 'POST', body: settings }),

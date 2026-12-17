@@ -29,6 +29,26 @@ from .sounds import (
 
 LOG = logging.getLogger(__name__)
 
+_ACTIVE_PLAYBACK_LOCK = threading.Lock()
+_ACTIVE_PLAYBACKS = 0
+
+
+def _begin_playback() -> None:
+    global _ACTIVE_PLAYBACKS
+    with _ACTIVE_PLAYBACK_LOCK:
+        _ACTIVE_PLAYBACKS += 1
+
+
+def _end_playback() -> None:
+    global _ACTIVE_PLAYBACKS
+    with _ACTIVE_PLAYBACK_LOCK:
+        _ACTIVE_PLAYBACKS = max(0, _ACTIVE_PLAYBACKS - 1)
+
+
+def _has_active_playback() -> bool:
+    with _ACTIVE_PLAYBACK_LOCK:
+        return _ACTIVE_PLAYBACKS > 0
+
 # The SG2000 DAC on this image accepts 8 kHz, 16 kHz, and 48 kHz playback.
 # 22.05 kHz and 44.1 kHz open successfully but fail at the first write, so use
 # 16 kHz for a small, reliable alarm file.
@@ -40,6 +60,9 @@ ALSA_CARD = "cv182xadac"
 DAC_POWER_CONTROL = "DAC Playback Power Up/Down"
 DAC_MUTE_CONTROL = "DAC Playback MUTE"
 DAC_VOLUME_CONTROL = "DAC"
+# The SG2000 DAC mixer accepts 0-32, but writing the top raw value 32 can mute
+# or break playback, so map 100% to raw 31.
+DAC_VOLUME_MAX = 31
 FADE_SECONDS = 0.01
 # Let the DAC settle after powering it back up before the first sample plays.
 DAC_SETTLE_SECONDS = 0.05
@@ -131,8 +154,9 @@ class AlsaMixer:
             raise ValueError("Volume must be an integer percentage")
         if not 0 <= percent <= 100:
             raise ValueError("Volume must be between 0 and 100")
+        raw = int(round(percent * DAC_VOLUME_MAX / 100))
         with self._lock:
-            self._run("sset", DAC_VOLUME_CONTROL, f"{percent}%")
+            self._run("sset", DAC_VOLUME_CONTROL, str(raw))
 
 
 class ToneAlarm:
@@ -223,7 +247,12 @@ class ToneAlarm:
                 name="alarm-sound",
                 daemon=True,
             )
-            self._thread.start()
+            _begin_playback()
+            try:
+                self._thread.start()
+            except Exception:
+                _end_playback()
+                raise
 
     def _power_off(self) -> None:
         if self._mixer is not None:
@@ -232,7 +261,7 @@ class ToneAlarm:
     def _guard_idle_output(self) -> None:
         while not self._closed.is_set():
             with self._lock:
-                if not self._playing.is_set():
+                if not self._playing.is_set() and not _has_active_playback():
                     self._power_off()
             self._closed.wait(5.0)
 
@@ -244,46 +273,48 @@ class ToneAlarm:
     ) -> None:
         failures = 0
         completed = 0
-        while not self._stop.is_set():
-            try:
-                process = subprocess.Popen(
-                    command + [str(path)],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                )
-            except OSError as error:
-                LOG.warning("Could not start alarm sound: %s", error)
-                self._playing.clear()
-                self._power_off()
-                return
-            self._process = process
-
-            while process.poll() is None:
-                if self._stop.wait(0.05):
-                    process.terminate()
-                    try:
-                        process.wait(timeout=1)
-                    except subprocess.TimeoutExpired:
-                        process.kill()
-                    return
-
-            if process.returncode != 0:
-                failures += 1
-                if failures >= 2:
-                    LOG.warning(
-                        "mpg123 exited with status %s; the alarm will be visual only",
-                        process.returncode,
+        try:
+            while not self._stop.is_set():
+                try:
+                    process = subprocess.Popen(
+                        command + [str(path)],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
                     )
+                except OSError as error:
+                    LOG.warning("Could not start alarm sound: %s", error)
                     self._playing.clear()
-                    self._power_off()
                     return
-            else:
-                completed += 1
-                if plays is not None and completed >= plays:
-                    self._playing.clear()
-                    self._power_off()
-                    return
-            self._stop.wait(0.15)
+                self._process = process
+
+                while process.poll() is None:
+                    if self._stop.wait(0.05):
+                        process.terminate()
+                        try:
+                            process.wait(timeout=1)
+                        except subprocess.TimeoutExpired:
+                            process.kill()
+                        return
+
+                if process.returncode != 0:
+                    failures += 1
+                    if failures >= 2:
+                        LOG.warning(
+                            "mpg123 exited with status %s; the alarm will be visual only",
+                            process.returncode,
+                        )
+                        self._playing.clear()
+                        return
+                else:
+                    completed += 1
+                    if plays is not None and completed >= plays:
+                        self._playing.clear()
+                        return
+                self._stop.wait(0.15)
+        finally:
+            _end_playback()
+            if not self._playing.is_set() and not _has_active_playback():
+                self._power_off()
 
     def set_volume(self, percent: int) -> None:
         if self._mixer is not None:
@@ -305,7 +336,8 @@ class ToneAlarm:
         self._process = None
         self._sound_name = None
         self._sound_path = None
-        self._power_off()
+        if not _has_active_playback():
+            self._power_off()
 
     def close(self) -> None:
         self._closed.set()

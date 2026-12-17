@@ -58,10 +58,10 @@ done
 if ! command -v aplay >/dev/null 2>&1; then
     echo "Note: install alsa-utils for alarm audio: sudo apt-get install -y alsa-utils"
 fi
-if ! command -v mpg123 >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
-    echo "Installing mpg123 and ffmpeg for MP3 alarm playback..."
+if ! command -v mpg123 >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1 || ! python3 -c "import PIL" >/dev/null 2>&1; then
+    echo "Installing mpg123, ffmpeg, Pillow, and DejaVu fonts..."
     apt-get update -qq
-    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq mpg123 ffmpeg
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq mpg123 ffmpeg python3-pil fonts-dejavu-core
 fi
 
 # The setup hotspot needs hostapd, dnsmasq, iw, and iptables.  Install them if

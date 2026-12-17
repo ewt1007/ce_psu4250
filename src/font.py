@@ -7,47 +7,144 @@ scaled up for larger displays.  Keeping the font in source avoids a dependency
 on system fonts or Pillow on the board.
 """
 
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+from typing import Optional
+
+try:
+    from PIL import Image, ImageDraw, ImageFont
+except Exception:  # pragma: no cover - Pillow is optional off the clock
+    Image = ImageDraw = ImageFont = None
+
 GLYPH_WIDTH = 5
 GLYPH_HEIGHT = 7
 GLYPH_SPACING = 1
-FONT_TYPES = ("classic", "compact", "wide", "bold")
-_FONT_STYLES = {
-    "classic": (1, 0),
-    "compact": (0, 0),
-    "wide": (2, 0),
-    "bold": (1, 1),
+FONT_TYPES = (
+    "dejavu_sans",
+    "dejavu_serif",
+    "dejavu_mono",
+    "dejavu_bold",
+)
+FONT_LABELS = {
+    "dejavu_sans": "DejaVu Sans",
+    "dejavu_serif": "DejaVu Serif",
+    "dejavu_mono": "DejaVu Sans Mono",
+    "dejavu_bold": "DejaVu Sans Bold",
+}
+_LEGACY_FONTS = {
+    "classic": "dejavu_sans",
+    "compact": "dejavu_mono",
+    "wide": "dejavu_serif",
+    "bold": "dejavu_bold",
+}
+_FONT_PATHS = {
+    "dejavu_sans": (
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/System/Library/Fonts/Supplemental/Arial.ttf",
+        "/Library/Fonts/Arial.ttf",
+    ),
+    "dejavu_serif": (
+        "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
+        "/System/Library/Fonts/Supplemental/Times New Roman.ttf",
+    ),
+    "dejavu_mono": (
+        "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+        "/System/Library/Fonts/Supplemental/Courier New.ttf",
+    ),
+    "dejavu_bold": (
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+    ),
 }
 
 
 def normalize_font(value: object) -> str:
-    """Return a known font style name, falling back to classic."""
-    name = str(value).strip().lower() if value is not None else ""
-    return name if name in _FONT_STYLES else "classic"
+    """Return a known font name, falling back to DejaVu Sans."""
+    try:
+        return validate_font(value)
+    except ValueError:
+        return FONT_TYPES[0]
 
 
 def validate_font(value: object) -> str:
     if not isinstance(value, str):
         raise ValueError("Font must be one of: " + ", ".join(FONT_TYPES))
     name = value.strip().lower()
-    if name not in _FONT_STYLES:
+    name = _LEGACY_FONTS.get(name, name)
+    if name not in FONT_TYPES:
         raise ValueError("Font must be one of: " + ", ".join(FONT_TYPES))
     return name
 
 
-def font_gap_units(font: str = "classic") -> int:
-    return _FONT_STYLES[normalize_font(font)][0]
+def font_gap_units(font: str = "dejavu_sans") -> int:
+    return GLYPH_SPACING
 
 
-def font_extra_pixels(font: str = "classic") -> int:
-    return _FONT_STYLES[normalize_font(font)][1]
+def font_extra_pixels(font: str = "dejavu_sans") -> int:
+    return 0
 
 
-def glyph_width(font: str = "classic", scale: int = 1) -> int:
-    return GLYPH_WIDTH * scale + font_extra_pixels(font)
+def glyph_width(font: str = "dejavu_sans", scale: int = 1) -> int:
+    return GLYPH_WIDTH * scale
 
 
-def glyph_advance(font: str = "classic", scale: int = 1) -> int:
-    return glyph_width(font, scale) + font_gap_units(font) * scale
+def glyph_advance(font: str = "dejavu_sans", scale: int = 1) -> int:
+    return (GLYPH_WIDTH + GLYPH_SPACING) * scale
+
+
+def _pixel_size(scale: int) -> int:
+    # Keep the visible capital height close to the old 7*scale bitmap glyphs.
+    return max(6, int(round(scale * 9.5)))
+
+
+@lru_cache(maxsize=64)
+def _truetype_font(font: str, scale: int):
+    if ImageFont is None:
+        return None
+    style = normalize_font(font)
+    size = _pixel_size(scale)
+    for candidate in _FONT_PATHS.get(style, ()):
+        if Path(candidate).is_file():
+            try:
+                return ImageFont.truetype(candidate, size)
+            except Exception:
+                continue
+    return None
+
+
+@lru_cache(maxsize=512)
+def _render_mask(text: str, scale: int, font: str) -> Optional[tuple[int, int, bytes]]:
+    pil_font = _truetype_font(font, scale)
+    if pil_font is None or not text:
+        return None
+    try:
+        bbox = pil_font.getbbox(text)
+        width = max(1, bbox[2] - bbox[0])
+        height = max(1, bbox[3] - bbox[1])
+        image = Image.new("L", (width, height), 0)
+        draw = ImageDraw.Draw(image)
+        draw.text((-bbox[0], -bbox[1]), text, font=pil_font, fill=255)
+        return width, height, image.tobytes()
+    except Exception:
+        return None
+
+
+@lru_cache(maxsize=256)
+def _ttf_width(text: str, scale: int, font: str) -> int:
+    mask = _render_mask(text, scale, font)
+    if mask is None:
+        return 0
+    return mask[0]
+
+
+@lru_cache(maxsize=128)
+def _ttf_height(scale: int, font: str) -> int:
+    mask = _render_mask("Ag", scale, font)
+    if mask is None:
+        return GLYPH_HEIGHT * scale
+    return max(GLYPH_HEIGHT * scale, mask[1])
 
 GLYPHS = {
     " ": (
@@ -499,29 +596,41 @@ def glyph(character: str) -> tuple[str, str, str, str, str, str, str]:
     return GLYPHS.get(character.upper(), GLYPHS["?"])
 
 
-def text_width(text: str, scale: int = 1, font: str = "classic") -> int:
+def text_width(text: str, scale: int = 1, font: str = "dejavu_sans") -> int:
     """Return the drawn width of text in pixels."""
     if not text:
         return 0
+    width = _ttf_width(text, scale, normalize_font(font))
+    if width:
+        return width
     style = normalize_font(font)
-    width = glyph_width(style, scale)
-    return width + (len(text) - 1) * glyph_advance(style, scale)
+    base = glyph_width(style, scale)
+    return base + (len(text) - 1) * glyph_advance(style, scale)
+
+
+def text_height(scale: int = 1, font: str = "dejavu_sans") -> int:
+    """Return the drawn height of text in pixels."""
+    return _ttf_height(scale, normalize_font(font))
 
 
 def truncate_text(
-    text: str, max_width: int, scale: int = 1, font: str = "classic"
+    text: str, max_width: int, scale: int = 1, font: str = "dejavu_sans"
 ) -> str:
     """Cut ``text`` to fit, ending the visible part with a period."""
     if text_width(text, scale, font) <= max_width:
         return text
 
     suffix = "."
-    suffix_width = text_width(suffix, scale, font)
-    if suffix_width > max_width:
+    if text_width(suffix, scale, font) > max_width:
         return ""
-
-    available = max_width - suffix_width
-    character_step = glyph_advance(font, scale)
-    count = available // character_step
-    count = max(0, min(len(text), count))
-    return text[:count].rstrip() + suffix
+    low, high = 0, len(text)
+    best = ""
+    while low <= high:
+        middle = (low + high) // 2
+        candidate = text[:middle].rstrip() + suffix
+        if text_width(candidate, scale, font) <= max_width:
+            best = candidate
+            low = middle + 1
+        else:
+            high = middle - 1
+    return best

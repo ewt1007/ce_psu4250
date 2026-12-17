@@ -397,7 +397,7 @@ class SettingsManagerTests(unittest.TestCase):
             self.assertEqual(updated.timezone, "America/Chicago")
             self.assertEqual(updated.snooze_minutes, 12)
             self.assertEqual(updated.audio_volume, 40)
-            self.assertEqual(updated.font, "bold")
+            self.assertEqual(updated.font, "dejavu_bold")
             self.assertEqual(updated.default_alarm.sound, "chime")
             self.assertEqual(updated.default_alarm.at.strftime("%H:%M"), "06:45")
             self.assertEqual(updated.backlight.brightness, 80)
@@ -405,7 +405,7 @@ class SettingsManagerTests(unittest.TestCase):
             self.assertEqual(updated.backlight.wake_seconds, 10)
             self.assertEqual(changes, [updated])
             saved = json.loads(path.read_text())
-            self.assertEqual(saved["font"], "bold")
+            self.assertEqual(saved["font"], "dejavu_bold")
             self.assertEqual(saved["audio_volume"], 40)
             self.assertEqual(saved["backlight"]["night_brightness"], 15)
 
@@ -445,6 +445,54 @@ class SettingsManagerTests(unittest.TestCase):
             self.assertTrue(updated.night_auto)
             self.assertNotEqual(updated.backlight.night_start, time(22, 0))
             self.assertNotEqual(updated.backlight.night_end, time(7, 0))
+
+    def test_saved_locations_are_saved_and_validated(self):
+        with tempfile.TemporaryDirectory() as directory:
+            manager = SettingsManager(
+                Path(directory) / "settings.json",
+                Settings(),
+            )
+            locations = [
+                {
+                    "city": "Plymouth",
+                    "state": "Massachusetts",
+                    "country": "United States",
+                    "latitude": 41.9584,
+                    "longitude": -70.6673,
+                    "timezone": "America/New_York",
+                }
+            ]
+            updated = manager.update({
+                "locations": locations,
+                "city": "Plymouth",
+                "state": "Massachusetts",
+                "country": "United States",
+                "latitude": 41.9584,
+                "longitude": -70.6673,
+                "timezone": "America/New_York",
+            })
+            self.assertEqual(len(updated.locations), 1)
+            self.assertEqual(manager.payload()["locations"][0]["city"], "Plymouth")
+            with self.assertRaises(Exception):
+                manager.update({"locations": [{"city": "Bad"}]})
+
+    def test_location_names_are_saved(self):
+        with tempfile.TemporaryDirectory() as directory:
+            manager = SettingsManager(
+                Path(directory) / "settings.json",
+                Settings(),
+            )
+            updated = manager.update(
+                {
+                    "city": "New York",
+                    "state": "New York",
+                    "country": "United States",
+                }
+            )
+            self.assertEqual(updated.city, "New York")
+            self.assertEqual(updated.state, "New York")
+            self.assertEqual(updated.country, "United States")
+            self.assertEqual(manager.payload()["city"], "New York")
 
     def test_invalid_updates_are_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -629,7 +677,7 @@ class CalendarHttpApiTests(unittest.TestCase):
     def test_settings_endpoints_read_and_update(self):
         status, payload = self.request('/api/settings')
         self.assertEqual(status, 200)
-        self.assertEqual(payload['font'], 'classic')
+        self.assertEqual(payload['font'], 'dejavu_sans')
         self.assertIn('fonts', payload)
 
         status, payload = self.request(
@@ -649,7 +697,7 @@ class CalendarHttpApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(payload['snooze_minutes'], 14)
         self.assertEqual(payload['audio_volume'], 35)
-        self.assertEqual(payload['font'], 'wide')
+        self.assertEqual(payload['font'], 'dejavu_serif')
         self.assertEqual(payload['default_alarm']['time'], '06:30')
         self.assertEqual(payload['default_alarm']['sound'], 'chime')
 

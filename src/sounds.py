@@ -279,6 +279,11 @@ def _mp3_duration_fallback(path: Path) -> Optional[float]:
 def sound_duration_seconds(path: str | Path) -> Optional[float]:
     """Return the duration of an MP3 file in seconds, if it can be determined."""
     sound_path = Path(path)
+    # The pure-Python frame walk is instant; ffprobe on the Oz64 can take
+    # several seconds and would delay the test sound from starting.
+    duration = _mp3_duration_fallback(sound_path)
+    if duration is not None and duration > 0:
+        return duration
     ffprobe = shutil.which("ffprobe")
     if ffprobe:
         try:

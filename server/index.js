@@ -14,6 +14,7 @@ import calendarRoutes from './routes/calendars.js';
 import wifiRoutes from './routes/wifi.js';
 import soundRoutes from './routes/sounds.js';
 import settingsRoutes from './routes/settings.js';
+import geocodeRoutes from './routes/geocode.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.join(__dirname, '..', 'public');
@@ -59,6 +60,7 @@ app.use('/api/calendars', requireAuth, calendarRoutes);
 app.use('/api/wifi', requireAuth, wifiRoutes);
 app.use('/api/sounds', requireAuth, soundRoutes);
 app.use('/api/settings', requireAuth, settingsRoutes);
+app.use('/api/geocode', requireAuth, geocodeRoutes);
 
 // --- Pages (server-side route protection) ----------------------------------
 app.get('/', redirectIfAuthenticated, (req, res) => {

@@ -53,5 +53,15 @@ class SoundLibraryTests(unittest.TestCase):
             self.library.delete("alarm")
 
 
+class SoundDurationTests(unittest.TestCase):
+    def test_manual_builtin_duration_is_fast_and_positive(self):
+        from src.sounds import sound_duration_seconds
+        path = Path(__file__).resolve().parent.parent / "media" / "sounds" / "beep.mp3"
+        duration = sound_duration_seconds(path)
+        self.assertIsNotNone(duration)
+        self.assertGreater(duration, 1.0)
+        self.assertLess(duration, 2.0)
+
+
 if __name__ == "__main__":
     unittest.main()

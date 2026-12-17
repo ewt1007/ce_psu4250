@@ -68,20 +68,30 @@
                 </div>
               </div>
 
-              <h2 class="section-title mt-2">Location</h2>
-              <p class="section-note">Used to sync the display's night start/end times with local sunrise and sunset.</p>
-              <div class="field-grid mt-1">
-                <div class="field">
-                  <label class="field__label" for="setting-latitude">Latitude</label>
-                  <input class="input" id="setting-latitude" name="latitude" type="number" min="-90" max="90" step="0.000001" placeholder="40.7128" />
+              <div class="section-head mt-2">
+                <div>
+                  <h2 class="section-title">Locations</h2>
+                  <p class="section-note">Saved places used for timezone and sunrise/sunset syncing.</p>
                 </div>
-                <div class="field">
-                  <label class="field__label" for="setting-longitude">Longitude</label>
-                  <input class="input" id="setting-longitude" name="longitude" type="number" min="-180" max="180" step="0.000001" placeholder="-74.0060" />
+                <div class="section-actions">
+                  <button type="button" class="btn btn--ghost btn--small" id="use-location-btn">Use my location</button>
+                  <button type="button" class="btn btn--primary btn--small" id="add-location-toggle">+ Add location</button>
                 </div>
               </div>
-              <div class="btn-row mt-1">
-                <button type="button" class="btn btn--ghost btn--small" id="use-location-btn">Use my location</button>
+
+              <div class="location-list" id="location-list" aria-live="polite"></div>
+
+              <div class="add-location-panel" id="add-location-panel" hidden>
+                <div class="field suggestion-field mt-1">
+                  <label class="field__label" for="location-search">Search location</label>
+                  <input class="input" id="location-search" name="location_search" type="text" autocomplete="off" spellcheck="false" placeholder="Plymouth, MA, USA" />
+                  <div class="suggestion-list" id="location-suggestions" role="listbox" hidden></div>
+                  <p class="field__hint">Type your town, state, and country on one line, then choose a suggestion. Timezone is set from the location.</p>
+                </div>
+                <div class="btn-row">
+                  <button type="button" class="btn btn--primary btn--small" id="add-location-submit">Add location</button>
+                  <button type="button" class="btn btn--ghost btn--small" id="add-location-cancel">Cancel</button>
+                </div>
               </div>
 
               <div class="btn-row mt-2">

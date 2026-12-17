@@ -13,6 +13,10 @@ const ALLOWED = new Set([
   'latitude',
   'longitude',
   'night_auto',
+  'city',
+  'state',
+  'country',
+  'locations',
 ]);
 
 function cleanSettings(body) {

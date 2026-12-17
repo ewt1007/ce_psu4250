@@ -21,6 +21,7 @@ from .font import (
     GLYPH_HEIGHT,
     GLYPH_WIDTH,
     GLYPH_SPACING,
+    _render_mask,
     font_extra_pixels,
     glyph,
     glyph_advance,
@@ -190,6 +191,21 @@ class Canvas:
         if scale <= 0:
             raise ValueError("Text scale must be positive")
         style = normalize_font(font)
+        mask = _render_mask(text, scale, style)
+        if mask is not None:
+            width, height, pixels = mask
+            for row_index in range(height):
+                row_start = row_index * width
+                for column_index in range(width):
+                    if pixels[row_start + column_index] >= 96:
+                        self.fill_rect(
+                            x + column_index,
+                            y + row_index,
+                            1,
+                            1,
+                            color,
+                        )
+            return
         extra = font_extra_pixels(style)
         advance = glyph_advance(style, scale)
         cursor = x

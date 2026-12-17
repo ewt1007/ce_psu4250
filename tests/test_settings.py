@@ -11,6 +11,7 @@ from src.settings import (
     CalendarSetting,
     DefaultAlarmSetting,
     Settings,
+    LocationSetting,
     SettingsError,
     load_settings,
     sync_night_times,
@@ -186,7 +187,7 @@ class SettingsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             settings = load_settings(self._write(directory, payload))
         self.assertEqual(settings.audio_volume, 40)
-        self.assertEqual(settings.font, "wide")
+        self.assertEqual(settings.font, "dejavu_serif")
 
     def test_invalid_audio_volume_and_font_are_rejected(self):
         payloads = (
@@ -228,6 +229,64 @@ class SettingsTests(unittest.TestCase):
             sync_night_times(night_auto_off).backlight.night_start,
             time(22, 0),
         )
+
+    def test_location_names_are_loaded(self):
+        payload = {
+            "city": " New York ",
+            "state": "New York",
+            "country": "United States",
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            settings = load_settings(self._write(directory, payload))
+        self.assertEqual(settings.city, "New York")
+        self.assertEqual(settings.state, "New York")
+        self.assertEqual(settings.country, "United States")
+
+    def test_saved_locations_are_loaded_and_round_trip(self):
+        payload = {
+            "locations": [
+                {
+                    "city": "Plymouth",
+                    "state": "Massachusetts",
+                    "country": "United States",
+                    "latitude": 41.9584,
+                    "longitude": -70.6673,
+                    "timezone": "America/New_York",
+                }
+            ]
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = self._write(directory, payload)
+            settings = load_settings(path)
+            self.assertEqual(
+                settings.locations,
+                (
+                    LocationSetting(
+                        city="Plymouth",
+                        state="Massachusetts",
+                        country="United States",
+                        latitude=41.9584,
+                        longitude=-70.6673,
+                        timezone="America/New_York",
+                    ),
+                ),
+            )
+            save_settings(settings, path)
+            reloaded = load_settings(path)
+        self.assertEqual(reloaded.locations, settings.locations)
+
+    def test_invalid_saved_locations_are_rejected(self):
+        for locations in (
+            {"city": "Plymouth"},
+            [{"city": "", "latitude": 1, "longitude": 2}],
+            [{"city": "Plymouth", "latitude": 1}],
+            [{"city": "Plymouth", "latitude": 91, "longitude": 0}],
+            [{"city": "Plymouth", "latitude": 1, "longitude": 2, "timezone": "Bad/Zone"}],
+        ):
+            with self.subTest(locations=locations):
+                with tempfile.TemporaryDirectory() as directory:
+                    with self.assertRaises(SettingsError):
+                        load_settings(self._write(directory, {"locations": locations}))
 
     def test_invalid_location_is_rejected(self):
         for payload in (
@@ -510,7 +569,7 @@ class SettingsTests(unittest.TestCase):
         self.assertNotIn("calendars", payload)
         self.assertEqual(payload["calendar_refresh_minutes"], 15)
         self.assertEqual(payload["audio_volume"], 75)
-        self.assertEqual(payload["font"], "classic")
+        self.assertEqual(payload["font"], "dejavu_sans")
         self.assertEqual(
             payload["default_alarm"],
             {"time": "06:45", "enabled": True, "sound": "chime"},

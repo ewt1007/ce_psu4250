@@ -36,7 +36,7 @@ from .display import (
 )
 from .event_filter import auto_alarm_keys, event_alarm_is_enabled
 from .events import Event, events_in_window, find_event
-from .font import GLYPH_HEIGHT, text_width, truncate_text
+from .font import GLYPH_HEIGHT, text_height, text_width, truncate_text
 from .scheduler import scheduled_default_alarm, scheduled_event_alarms
 from .settings import (
     CalendarSetting,
@@ -672,7 +672,7 @@ class ClockApp:
                 0,
                 self._date_y - 2,
                 self.canvas.width,
-                GLYPH_HEIGHT * DATE_SCALE + 8,
+                text_height(DATE_SCALE, self.settings.font) + 8,
                 self._background,
             )
 
@@ -718,7 +718,7 @@ class ClockApp:
             self.canvas.fill_rect(*previous_box, erase_color)
 
         width = text_width(text, scale, self.settings.font)
-        height = GLYPH_HEIGHT * scale
+        height = text_height(scale, self.settings.font)
         if align == "center":
             anchor = self.canvas.width // 2 if center_x is None else center_x
             x = anchor - width // 2
@@ -1167,7 +1167,7 @@ class ClockApp:
 
         if selected:
             arrow_y = y + (
-                row_height - GLYPH_HEIGHT * SCHEDULE_ARROW_SCALE
+                row_height - text_height(SCHEDULE_ARROW_SCALE, self.settings.font)
             ) // 2
             arrow_x = name_x + text_width(display_name, 2, self.settings.font) + 8
             self.canvas.draw_text(

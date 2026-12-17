@@ -770,7 +770,7 @@ setting:
 - **Display** (`/settings/display`): day brightness, night brightness with a
   dimming toggle (turning it off matches night brightness to day brightness),
   night start/end with optional **sunrise/sunset syncing based on location**,
-  wake-boost seconds, and font type (`classic`, `compact`, `wide`, `bold`).
+  wake-boost seconds, and font type using real installed fonts (`DejaVu Sans`, `DejaVu Serif`, `DejaVu Sans Mono`, `DejaVu Sans Bold`).
   Sunrise and sunset are calculated locally from the saved coordinates and
   timezone.
 - **Alarms** (`/settings/alarms`): default alarm time/enabled/sound, MP3 sound
