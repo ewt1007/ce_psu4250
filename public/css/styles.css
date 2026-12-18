@@ -1,46 +1,45 @@
 /* ==========================================================================
    CE-PSU4250 web app — shared styles
-   Dark theme, subtle accents, responsive, no external dependencies.
+   Plain light theme: white background, black text, simple borders.
+   No gradients, glows, shadows or animation. Responsive, no dependencies.
    ========================================================================== */
 
 :root {
-  --bg: #0a0e16;
-  --bg-glow-1: rgba(76, 201, 240, 0.14);
-  --bg-glow-2: rgba(124, 92, 255, 0.14);
+  --bg: #ffffff;
+  --bg-glow-1: transparent;
+  --bg-glow-2: transparent;
 
-  --surface: #121826;
-  --surface-2: #161e30;
-  --surface-3: #1c2740;
-  --border: #253148;
-  --border-strong: #33425f;
+  --surface: #ffffff;
+  --surface-2: #f6f6f6;
+  --surface-3: #efefef;
+  --border: #cccccc;
+  --border-strong: #999999;
 
-  --text: #e7ecf6;
-  --text-muted: #93a1bd;
-  --text-dim: #6b7893;
+  --text: #111111;
+  --text-muted: #555555;
+  --text-dim: #767676;
 
-  --accent: #4cc9f0;
-  --accent-strong: #2ea8d1;
-  --accent-2: #7c5cff;
-  --accent-contrast: #04121a;
+  --accent: #0055cc;
+  --accent-strong: #003f99;
+  --accent-2: #0055cc;
+  --accent-contrast: #ffffff;
 
-  --success: #34d399;
-  --success-bg: rgba(52, 211, 153, 0.12);
-  --danger: #f87171;
-  --danger-bg: rgba(248, 113, 113, 0.12);
-  --warn: #fbbf24;
-  --warn-bg: rgba(251, 191, 36, 0.12);
+  --success: #1a7f37;
+  --success-bg: #eaf6ec;
+  --danger: #b3261e;
+  --danger-bg: #fdeceb;
+  --warn: #8a5a00;
+  --warn-bg: #fdf4e3;
 
-  --radius: 14px;
-  --radius-sm: 9px;
-  --shadow: 0 18px 40px -18px rgba(0, 0, 0, 0.75);
-  --ring: 0 0 0 3px rgba(76, 201, 240, 0.35);
+  --radius: 4px;
+  --radius-sm: 4px;
+  --shadow: none;
+  --ring: 0 0 0 2px rgba(0, 85, 204, 0.35);
 
-  --font: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
-    Helvetica, Arial, sans-serif;
-  --mono: "SF Mono", "JetBrains Mono", "Fira Code", ui-monospace, Menlo,
-    Consolas, monospace;
+  --font: Arial, Helvetica, sans-serif;
+  --mono: monospace;
 
-  --transition: 160ms cubic-bezier(0.4, 0, 0.2, 1);
+  --transition: none;
 }
 
 *,
@@ -58,15 +57,10 @@ body {
 body {
   min-height: 100vh;
   background-color: var(--bg);
-  background-image: radial-gradient(circle at 12% -10%, var(--bg-glow-1), transparent 42%),
-    radial-gradient(circle at 92% 4%, var(--bg-glow-2), transparent 46%);
-  background-attachment: fixed;
   color: var(--text);
   font-family: var(--font);
   font-size: 16px;
   line-height: 1.55;
-  -webkit-font-smoothing: antialiased;
-  text-rendering: optimizeLegibility;
 }
 
 h1,
@@ -78,10 +72,10 @@ p {
 
 a {
   color: var(--accent);
-  text-decoration: none;
+  text-decoration: underline;
 }
 a:hover {
-  text-decoration: underline;
+  text-decoration: none;
 }
 
 /* --- Layout ---------------------------------------------------------------- */
@@ -111,8 +105,7 @@ a:hover {
 
 .topbar {
   border-bottom: 1px solid var(--border);
-  background: rgba(10, 14, 22, 0.72);
-  backdrop-filter: blur(12px);
+  background: var(--surface);
   position: sticky;
   top: 0;
   z-index: 20;
@@ -130,8 +123,7 @@ a:hover {
   display: flex;
   align-items: center;
   gap: 11px;
-  font-weight: 650;
-  letter-spacing: -0.01em;
+  font-weight: 700;
   color: var(--text);
 }
 .brand:hover {
@@ -141,14 +133,13 @@ a:hover {
 .brand__mark {
   width: 30px;
   height: 30px;
-  border-radius: 8px;
+  border-radius: var(--radius);
   display: grid;
   place-items: center;
-  background: linear-gradient(140deg, var(--accent), var(--accent-2));
+  background: var(--accent);
   color: var(--accent-contrast);
-  font-weight: 800;
+  font-weight: 700;
   font-size: 15px;
-  box-shadow: 0 6px 18px -6px rgba(76, 201, 240, 0.7);
 }
 
 .brand__text {
@@ -156,7 +147,7 @@ a:hover {
 }
 .brand__text span {
   color: var(--text-dim);
-  font-weight: 500;
+  font-weight: 400;
 }
 
 .topbar__actions {
@@ -171,7 +162,7 @@ a:hover {
   gap: 9px;
   padding: 5px 12px 5px 5px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius);
   background: var(--surface);
   font-size: 13.5px;
   color: var(--text-muted);
@@ -218,22 +209,21 @@ a:hover {
   font-size: 12px;
   font-weight: 700;
   background: var(--surface);
-  transition: var(--transition);
 }
 
 .step--done .step__num {
   background: var(--success-bg);
-  border-color: rgba(52, 211, 153, 0.5);
+  border-color: var(--success);
   color: var(--success);
 }
 .step--active .step__num {
-  background: linear-gradient(140deg, var(--accent), var(--accent-2));
-  border-color: transparent;
+  background: var(--accent);
+  border-color: var(--accent);
   color: var(--accent-contrast);
 }
 .step--active .step__label {
   color: var(--text);
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .step__sep {
@@ -247,10 +237,9 @@ a:hover {
 .card {
   width: 100%;
   max-width: 460px;
-  background: linear-gradient(180deg, var(--surface-2), var(--surface));
+  background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  box-shadow: var(--shadow);
   padding: 34px 32px;
 }
 
@@ -263,29 +252,18 @@ a:hover {
 }
 
 .card__eyebrow {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 11.5px;
+  display: inline-block;
+  font-size: 12px;
   font-weight: 700;
-  letter-spacing: 0.09em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--accent);
+  color: var(--text-muted);
   margin-bottom: 12px;
-}
-.card__eyebrow::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 10px var(--accent);
 }
 
 .card__title {
   font-size: 25px;
-  font-weight: 680;
-  letter-spacing: -0.02em;
+  font-weight: 700;
   line-height: 1.2;
 }
 
@@ -304,7 +282,7 @@ a:hover {
 .field__label {
   display: block;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--text-muted);
   margin-bottom: 7px;
 }
@@ -327,11 +305,9 @@ a:hover {
   font-size: 15px;
   font-family: inherit;
   color: var(--text);
-  background: var(--bg);
+  background: var(--surface);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
-  transition: border-color var(--transition), box-shadow var(--transition),
-    background var(--transition);
   outline: none;
 }
 
@@ -340,20 +316,19 @@ a:hover {
 }
 
 .input:hover {
-  border-color: #3d4d6d;
+  border-color: var(--text-muted);
 }
 
 .input:focus {
   border-color: var(--accent);
   box-shadow: var(--ring);
-  background: #0c121d;
 }
 
 .input--invalid {
   border-color: var(--danger);
 }
 .input--invalid:focus {
-  box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.3);
+  box-shadow: 0 0 0 2px rgba(179, 38, 30, 0.35);
 }
 
 .input--with-affix {
@@ -373,13 +348,12 @@ a:hover {
   width: 34px;
   height: 34px;
   border: none;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-dim);
   cursor: pointer;
   display: grid;
   place-items: center;
-  transition: var(--transition);
 }
 .affix-btn:hover {
   color: var(--accent);
@@ -424,25 +398,20 @@ a:hover {
   gap: 9px;
   padding: 12px 20px;
   font-size: 15px;
-  font-weight: 620;
+  font-weight: 700;
   font-family: inherit;
   color: var(--btn-fg);
   background: var(--btn-bg);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   cursor: pointer;
-  transition: transform var(--transition), filter var(--transition),
-    border-color var(--transition), background var(--transition);
   text-decoration: none;
   white-space: nowrap;
 }
 
 .btn:hover {
-  filter: brightness(1.12);
+  border-color: var(--text-muted);
   text-decoration: none;
-}
-.btn:active {
-  transform: translateY(1px);
 }
 .btn:focus-visible {
   outline: none;
@@ -451,8 +420,6 @@ a:hover {
 .btn:disabled {
   opacity: 0.55;
   cursor: not-allowed;
-  transform: none;
-  filter: none;
 }
 
 .btn--block {
@@ -460,10 +427,9 @@ a:hover {
 }
 
 .btn--primary {
-  --btn-bg: linear-gradient(140deg, var(--accent), var(--accent-strong));
+  --btn-bg: var(--accent);
   --btn-fg: var(--accent-contrast);
-  border-color: transparent;
-  box-shadow: 0 10px 26px -12px rgba(76, 201, 240, 0.9);
+  border-color: var(--accent);
 }
 
 .btn--ghost {
@@ -478,7 +444,7 @@ a:hover {
 .btn--danger {
   --btn-bg: transparent;
   --btn-fg: var(--danger);
-  border-color: rgba(248, 113, 113, 0.4);
+  border-color: var(--danger);
 }
 .btn--danger:hover {
   background: var(--danger-bg);
@@ -511,19 +477,19 @@ a:hover {
   display: flex;
 }
 .alert--error {
-  color: #fecaca;
+  color: var(--danger);
   background: var(--danger-bg);
-  border-color: rgba(248, 113, 113, 0.35);
+  border-color: var(--danger);
 }
 .alert--success {
-  color: #bbf7d0;
+  color: var(--success);
   background: var(--success-bg);
-  border-color: rgba(52, 211, 153, 0.35);
+  border-color: var(--success);
 }
 .alert--info {
-  color: #bfe9f7;
-  background: rgba(76, 201, 240, 0.1);
-  border-color: rgba(76, 201, 240, 0.3);
+  color: var(--accent);
+  background: var(--surface-3);
+  border-color: var(--border);
 }
 .alert__icon {
   flex-shrink: 0;
@@ -539,7 +505,7 @@ a:hover {
   padding: 15px 16px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  background: var(--bg);
+  background: var(--surface);
   margin-bottom: 20px;
 }
 
@@ -549,33 +515,18 @@ a:hover {
   border-radius: 50%;
   flex-shrink: 0;
   background: var(--text-dim);
-  position: relative;
 }
 .status-dot--disconnected {
   background: var(--text-dim);
 }
 .status-dot--connecting {
   background: var(--warn);
-  animation: pulse 1.1s ease-in-out infinite;
 }
 .status-dot--connected {
   background: var(--success);
-  box-shadow: 0 0 12px rgba(52, 211, 153, 0.8);
 }
 .status-dot--failed {
   background: var(--danger);
-}
-
-@keyframes pulse {
-  0%,
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-  50% {
-    opacity: 0.45;
-    transform: scale(0.8);
-  }
 }
 
 .status-text {
@@ -591,7 +542,7 @@ a:hover {
 }
 .status-text__value {
   font-size: 15px;
-  font-weight: 600;
+  font-weight: 700;
 }
 .status-text__value--connected {
   color: var(--success);
@@ -611,9 +562,9 @@ a:hover {
   justify-content: space-between;
   gap: 14px;
   padding: 16px;
-  border: 1px dashed var(--border-strong);
+  border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  background: var(--bg);
+  background: var(--surface);
   margin-bottom: 20px;
 }
 .ssid-row__meta {
@@ -630,7 +581,7 @@ a:hover {
 .ssid-row__value {
   font-family: var(--mono);
   font-size: 16px;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--text);
   word-break: break-all;
 }
@@ -643,7 +594,7 @@ a:hover {
 
 .result {
   display: none;
-  border: 1px solid rgba(52, 211, 153, 0.35);
+  border: 1px solid var(--success);
   background: var(--success-bg);
   border-radius: var(--radius-sm);
   padding: 16px;
@@ -651,18 +602,6 @@ a:hover {
 }
 .result.is-visible {
   display: block;
-  animation: rise 220ms ease-out;
-}
-
-@keyframes rise {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
 }
 
 .result__label {
@@ -678,8 +617,9 @@ a:hover {
   font-size: 14.5px;
   color: var(--text);
   word-break: break-all;
-  background: rgba(0, 0, 0, 0.28);
-  border-radius: 7px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
   padding: 10px 12px;
 }
 .result__note {
@@ -692,8 +632,7 @@ a:hover {
 
 .section-title {
   font-size: 18px;
-  font-weight: 680;
-  letter-spacing: -0.01em;
+  font-weight: 700;
   line-height: 1.25;
 }
 
@@ -755,7 +694,7 @@ a:hover {
   padding: 13px 14px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  background: var(--bg);
+  background: var(--surface);
 }
 
 .calendar-row__main {
@@ -772,7 +711,7 @@ a:hover {
 
 .calendar-row__name {
   font-size: 15px;
-  font-weight: 640;
+  font-weight: 700;
   word-break: break-word;
 }
 
@@ -807,7 +746,7 @@ a:hover {
   display: inline-flex;
   align-items: center;
   padding: 3px 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-sm);
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.06em;
@@ -816,9 +755,9 @@ a:hover {
 }
 
 .badge--web {
-  color: #bfe9f7;
-  background: rgba(76, 201, 240, 0.12);
-  border-color: rgba(76, 201, 240, 0.3);
+  color: var(--accent);
+  background: var(--surface-3);
+  border-color: var(--border);
 }
 
 .badge--config {
@@ -830,16 +769,16 @@ a:hover {
 .empty-state {
   padding: 22px 18px;
   text-align: center;
-  border: 1px dashed var(--border-strong);
+  border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  background: var(--bg);
+  background: var(--surface);
   color: var(--text-muted);
   font-size: 13.5px;
 }
 
 .empty-state__title {
   color: var(--text);
-  font-weight: 640;
+  font-weight: 700;
   margin-bottom: 4px;
 }
 
@@ -851,7 +790,7 @@ a:hover {
 .btn--small {
   padding: 8px 12px;
   font-size: 13px;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
 }
 
 /* --- Wi-Fi priority -------------------------------------------------------- */
@@ -869,7 +808,7 @@ a:hover {
   padding: 12px 14px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  background: var(--bg);
+  background: var(--surface);
 }
 
 .wifi-row__rank {
@@ -883,7 +822,7 @@ a:hover {
   font-weight: 700;
   color: var(--accent);
   background: var(--surface-3);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border);
 }
 
 .wifi-row__body {
@@ -900,7 +839,7 @@ a:hover {
 
 .wifi-row__name {
   font-size: 15px;
-  font-weight: 640;
+  font-weight: 700;
   word-break: break-word;
 }
 
@@ -928,9 +867,8 @@ a:hover {
   color: var(--text);
   background: var(--surface-3);
   border: 1px solid var(--border-strong);
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
-  transition: var(--transition);
 }
 
 .icon-btn:hover:not(:disabled) {
@@ -949,9 +887,9 @@ a:hover {
 }
 
 .badge--current {
-  color: #bbf7d0;
+  color: var(--success);
   background: var(--success-bg);
-  border-color: rgba(52, 211, 153, 0.35);
+  border-color: var(--success);
 }
 
 .badge--disabled {
@@ -983,6 +921,7 @@ a:hover {
   color: var(--text-muted);
   padding: 4px 2px;
   border-bottom: 2px solid transparent;
+  text-decoration: none;
 }
 
 .topnav a:hover {
@@ -993,7 +932,7 @@ a:hover {
 .topnav a[aria-current="page"] {
   color: var(--accent);
   border-bottom-color: var(--accent);
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .dashboard {
@@ -1008,7 +947,6 @@ a:hover {
 .dashboard__title {
   font-size: 30px;
   line-height: 1.15;
-  letter-spacing: -0.02em;
   margin: 8px 0 8px;
 }
 
@@ -1030,15 +968,12 @@ a:hover {
   padding: 20px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: linear-gradient(180deg, var(--surface-2), var(--surface));
-  box-shadow: var(--shadow);
+  background: var(--surface);
   color: var(--text);
-  transition: var(--transition);
 }
 
 .dash-card:hover {
   border-color: var(--accent);
-  transform: translateY(-2px);
   text-decoration: none;
 }
 
@@ -1053,9 +988,9 @@ a:hover {
   flex-shrink: 0;
   display: grid;
   place-items: center;
-  border-radius: 10px;
+  border-radius: var(--radius);
   background: var(--surface-3);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border);
   color: var(--accent);
   font-size: 18px;
 }
@@ -1069,7 +1004,7 @@ a:hover {
 
 .dash-card__title {
   font-size: 16px;
-  font-weight: 650;
+  font-weight: 700;
 }
 
 .dash-card__desc {
@@ -1099,7 +1034,7 @@ a:hover {
   padding: 13px 14px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  background: var(--bg);
+  background: var(--surface);
 }
 
 .sound-row__main {
@@ -1116,7 +1051,7 @@ a:hover {
 
 .sound-row__name {
   font-size: 15px;
-  font-weight: 640;
+  font-weight: 700;
   word-break: break-word;
 }
 
@@ -1171,7 +1106,7 @@ a:hover {
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.28);
+  border: 2px solid rgba(0, 0, 0, 0.2);
   border-top-color: currentColor;
   animation: spin 0.7s linear infinite;
   display: none;
@@ -1227,7 +1162,6 @@ a:hover {
 
 
 
-
 .location-list {
   display: flex;
   flex-direction: column;
@@ -1242,7 +1176,7 @@ a:hover {
   padding: 11px 13px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  background: var(--bg);
+  background: var(--surface);
 }
 
 .location-row__main {
@@ -1259,7 +1193,7 @@ a:hover {
 
 .location-row__name {
   font-size: 14px;
-  font-weight: 640;
+  font-weight: 700;
   word-break: break-word;
 }
 
@@ -1300,8 +1234,7 @@ a:hover {
 .settings-section {
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: linear-gradient(180deg, var(--surface-2), var(--surface));
-  box-shadow: var(--shadow);
+  background: var(--surface);
   margin-bottom: 14px;
   overflow: hidden;
 }
@@ -1328,8 +1261,8 @@ a:hover {
   flex-shrink: 0;
   display: grid;
   place-items: center;
-  border-radius: 7px;
-  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
   color: var(--accent);
   font-size: 18px;
   line-height: 1;
@@ -1346,7 +1279,7 @@ a:hover {
 .settings-section__title {
   display: block;
   font-size: 16px;
-  font-weight: 650;
+  font-weight: 700;
 }
 
 .settings-section__note {
@@ -1398,10 +1331,9 @@ a:hover {
   right: 0;
   max-height: 220px;
   overflow-y: auto;
-  background: var(--surface-3);
+  background: var(--surface);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
-  box-shadow: var(--shadow);
   padding: 4px;
 }
 
@@ -1410,7 +1342,7 @@ a:hover {
   width: 100%;
   text-align: left;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text);
   font: inherit;
@@ -1421,7 +1353,7 @@ a:hover {
 
 .suggestion-item:hover,
 .suggestion-item:focus-visible {
-  background: var(--surface-2);
+  background: var(--surface-3);
   outline: none;
   color: var(--accent);
 }
@@ -1433,7 +1365,7 @@ a:hover {
 @media (max-width: 560px) {
   .card {
     padding: 26px 22px;
-    border-radius: 12px;
+    border-radius: var(--radius);
   }
   .card__title {
     font-size: 22px;
