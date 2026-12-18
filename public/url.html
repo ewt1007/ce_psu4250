@@ -17,7 +17,7 @@
           </a>
           <nav class="topnav" aria-label="Main navigation">
             <a href="/dashboard">Dashboard</a>
-            <a href="/settings">Settings</a>
+            <a href="/settings">Other Settings</a>
             <a href="/settings/calendars">Calendars</a>
             <a href="/settings/alarms">Alarms</a>
             <a href="/settings/wifi">Wi-Fi</a>
@@ -37,12 +37,15 @@
 
         <div class="center-wrap">
           <section class="card card--wide" aria-labelledby="url-title">
-            <div class="card__header">
+            <div class="card__header card__header--action">
+              <div>
               <span class="card__eyebrow">Clock address</span>
               <h1 id="url-title" class="card__title">Enter the clock address</h1>
               <p class="card__subtitle">
                 The website uses this address to manage your calendars, sounds, and Wi-Fi networks on the clock.
               </p>
+              </div>
+              <a class="btn btn--ghost btn--small" href="/dashboard">Back to Dashboard</a>
             </div>
 
             <div class="alert alert--error" id="url-alert" role="alert" aria-live="polite">
@@ -84,10 +87,6 @@
                   <span class="btn__label">Save address</span>
                 </button>
                 <button type="button" class="btn btn--danger" id="clear-btn">Clear</button>
-                <button type="button" class="btn btn--ghost" id="back-btn">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12" /><polyline points="12 19 5 12 12 5" /></svg>
-                  Back to dashboard
-                </button>
                 <button type="button" class="btn btn--primary" id="continue-btn" hidden>
                   Go to dashboard
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" /></svg>

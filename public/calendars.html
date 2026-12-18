@@ -17,7 +17,7 @@
           </a>
           <nav class="topnav" aria-label="Main navigation">
             <a href="/dashboard">Dashboard</a>
-            <a href="/settings">Settings</a>
+            <a href="/settings">Other Settings</a>
             <a href="/settings/calendars" aria-current="page">Calendars</a>
             <a href="/settings/alarms">Alarms</a>
             <a href="/settings/wifi">Wi-Fi</a>
@@ -36,10 +36,12 @@
       <main class="container">
         <div class="center-wrap">
           <section class="card card--wide" aria-labelledby="calendars-title">
-            <div class="card__header">
-              <span class="card__eyebrow">Settings</span>
+            <div class="card__header card__header--action">
+              <div>
               <h1 id="calendars-title" class="card__title">Google Calendars</h1>
               <p class="card__subtitle">Calendars on the clock and their alarm rules.</p>
+              </div>
+              <a class="btn btn--ghost btn--small" href="/dashboard">Back to Dashboard</a>
             </div>
 
             <div class="alert alert--info" id="calendar-alert" role="status" aria-live="polite">
@@ -65,7 +67,6 @@
                 <p class="section-note" id="sync-status">Loading calendar list…</p>
               </div>
               <div class="section-actions">
-                <button type="button" class="btn btn--ghost btn--small" id="refresh-btn">Refresh</button>
                 <button type="button" class="btn btn--ghost btn--small" id="sync-btn">
                   <span class="spinner" aria-hidden="true"></span>
                   <span class="btn__label">Sync now</span>
@@ -75,10 +76,6 @@
             </div>
 
             <div class="calendar-list" id="calendar-list" aria-live="polite"></div>
-
-            <div class="btn-row mt-2">
-              <button type="button" class="btn btn--ghost" id="back-btn">Back to settings</button>
-            </div>
           </section>
         </div>
       </main>

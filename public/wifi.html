@@ -17,7 +17,7 @@
           </a>
           <nav class="topnav" aria-label="Main navigation">
             <a href="/dashboard">Dashboard</a>
-            <a href="/settings">Settings</a>
+            <a href="/settings">Other Settings</a>
             <a href="/settings/calendars">Calendars</a>
             <a href="/settings/alarms">Alarms</a>
             <a href="/settings/wifi" aria-current="page">Wi-Fi</a>
@@ -36,10 +36,12 @@
       <main class="container">
         <div class="center-wrap">
           <section class="card card--wide" aria-labelledby="wifi-title">
-            <div class="card__header">
-              <span class="card__eyebrow">Settings</span>
+            <div class="card__header card__header--action">
+              <div>
               <h1 id="wifi-title" class="card__title">Wi-Fi</h1>
               <p class="card__subtitle">Saved networks and the order the clock tries them in.</p>
+              </div>
+              <a class="btn btn--ghost btn--small" href="/dashboard">Back to Dashboard</a>
             </div>
 
             <div class="alert alert--info" id="wifi-alert" role="status" aria-live="polite">
@@ -72,23 +74,20 @@
             <div class="section-head">
               <div>
                 <h2 class="section-title">Saved networks</h2>
-                <p class="section-note" id="wifi-status">Loading saved networks…</p>
+                <p class="section-note" id="wifi-status">Highest priority networks place on top</p>
               </div>
               <div class="section-actions">
-                <button type="button" class="btn btn--ghost btn--small" id="wifi-refresh-btn">Refresh</button>
+                <button type="button" class="btn btn--primary btn--small" id="wifi-apply-btn" disabled>
+                  <span class="spinner" aria-hidden="true"></span>
+                  <span class="btn__label">Apply Changes</span>
+                </button>
                 <a class="btn btn--primary btn--small btn--icon" id="add-wifi-btn" href="/settings/wifi/add" aria-label="Add Wi-Fi network" title="Add Wi-Fi network">+</a>
               </div>
             </div>
 
             <div class="wifi-list" id="wifi-list" aria-live="polite"></div>
 
-            <div class="btn-row mt-2">
-              <button type="button" class="btn btn--primary" id="wifi-apply-btn" disabled>
-                <span class="spinner" aria-hidden="true"></span>
-                <span class="btn__label">Apply order</span>
-              </button>
-              <button type="button" class="btn btn--ghost" id="wifi-back-btn">Back to settings</button>
-            </div>
+
           </section>
         </div>
       </main>

@@ -247,6 +247,14 @@ a:hover {
   max-width: 640px;
 }
 
+.card--other-settings {
+  max-width: 720px;
+}
+
+.empty-state .spinner {
+  margin: 0 auto 8px;
+}
+
 .card__header {
   margin-bottom: 24px;
 }
@@ -1359,6 +1367,25 @@ a:hover {
 }
 
 
+
+
+
+.card__header--action {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.card__header--action .btn {
+  flex-shrink: 0;
+}
+
+@media (max-width: 560px) {
+  .card__header--action {
+    flex-direction: column;
+  }
+}
 
 /* --- Responsive ------------------------------------------------------------ */
 

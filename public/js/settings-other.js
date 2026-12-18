@@ -24,7 +24,18 @@ const el = {
   suggestions: $('#location-suggestions'),
   useLocation: $('#use-location-btn'),
   saveBtn: $('#save-general-btn'),
-  backBtn: $('#back-btn'),
+  displayForm: $('#display-form'),
+  brightness: $('#setting-brightness'),
+  brightnessOutput: $('#setting-brightness-output'),
+  nightBrightness: $('#setting-night-brightness'),
+  nightBrightnessOutput: $('#setting-night-brightness-output'),
+  nightDimming: $('#setting-night-dimming'),
+  nightAuto: $('#setting-night-auto'),
+  nightStart: $('#setting-night-start'),
+  nightEnd: $('#setting-night-end'),
+  font: $('#setting-font'),
+  wake: $('#setting-wake'),
+  saveDisplay: $('#save-display-btn'),
 };
 
 let settings = null;
@@ -198,12 +209,61 @@ function renderLocations(data) {
   }
 }
 
+const FONT_LABELS = {
+  dejavu_sans: 'DejaVu Sans',
+  dejavu_serif: 'DejaVu Serif',
+  dejavu_mono: 'DejaVu Sans Mono',
+  dejavu_bold: 'DejaVu Sans Bold',
+};
+
+function populateFonts(fonts, current) {
+  const list = Array.isArray(fonts) && fonts.length ? fonts : Object.keys(FONT_LABELS);
+  el.font.replaceChildren();
+  for (const name of list) {
+    const option = document.createElement('option');
+    option.value = name;
+    option.textContent = FONT_LABELS[name] || name;
+    el.font.append(option);
+  }
+  if ([...el.font.options].some((option) => option.value === current)) {
+    el.font.value = current;
+  }
+}
+
+function updateDisplayOutputs() {
+  el.brightnessOutput.textContent = `${el.brightness.value}%`;
+  el.nightBrightnessOutput.textContent = `${el.nightBrightness.value}%`;
+}
+
+function syncNightControls() {
+  el.nightBrightness.disabled = !el.nightDimming.checked;
+  if (!el.nightDimming.checked) el.nightBrightness.value = el.brightness.value;
+  el.nightStart.disabled = el.nightAuto.checked;
+  el.nightEnd.disabled = el.nightAuto.checked;
+  updateDisplayOutputs();
+}
+
+function fillDisplay(data) {
+  populateFonts(data.fonts, data.font);
+  el.brightness.value = data.backlight.brightness;
+  el.nightBrightness.value = data.backlight.night_brightness;
+  el.nightDimming.checked =
+    data.backlight.night_brightness !== data.backlight.brightness;
+  el.nightAuto.checked = Boolean(data.night_auto);
+  el.nightStart.value = data.backlight.night_start;
+  el.nightEnd.value = data.backlight.night_end;
+  el.wake.value = data.backlight.wake_seconds;
+  el.font.value = data.font;
+  syncNightControls();
+}
+
 function fill(data) {
   settings = data;
   populateTimezones(data.timezone);
   el.snooze.value = data.snooze_minutes;
   el.volume.value = data.audio_volume;
   updateVolumeOutput();
+  fillDisplay(data);
   renderLocations(data);
 }
 
@@ -385,7 +445,6 @@ async function load() {
 
 async function init() {
   el.volume.addEventListener('input', updateVolumeOutput);
-  el.backBtn.addEventListener('click', () => window.location.assign('/settings'));
   el.addToggle.addEventListener('click', () => {
     el.addPanel.hidden = !el.addPanel.hidden;
     if (!el.addPanel.hidden) {
@@ -513,6 +572,42 @@ async function init() {
     requestLocation();
   });
   refreshPermissionState();
+
+  el.brightness.addEventListener('input', () => {
+    if (!el.nightDimming.checked) el.nightBrightness.value = el.brightness.value;
+    updateDisplayOutputs();
+  });
+  el.nightBrightness.addEventListener('input', updateDisplayOutputs);
+  el.nightDimming.addEventListener('change', syncNightControls);
+  el.nightAuto.addEventListener('change', syncNightControls);
+  el.displayForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    hideAlert(el.alert);
+    setLoading(el.saveDisplay, true);
+    const backlight = {
+      brightness: Number(el.brightness.value),
+      night_dimming: el.nightDimming.checked,
+      night_start: el.nightStart.value,
+      night_end: el.nightEnd.value,
+      wake_seconds: Number(el.wake.value),
+    };
+    if (el.nightDimming.checked) {
+      backlight.night_brightness = Number(el.nightBrightness.value);
+    }
+    try {
+      const data = await settingsApi.update({
+        font: el.font.value,
+        night_auto: el.nightAuto.checked,
+        backlight,
+      });
+      fill(data);
+      showAlert(el.alert, 'Display settings saved.', 'success');
+    } catch (error) {
+      showAlert(el.alert, error.message || 'Could not save display settings.', 'error');
+    } finally {
+      setLoading(el.saveDisplay, false);
+    }
+  });
 
   el.form.addEventListener('submit', async (event) => {
     event.preventDefault();

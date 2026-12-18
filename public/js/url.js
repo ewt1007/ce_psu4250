@@ -17,7 +17,6 @@ const el = {
   alert: $('#url-alert'),
   submitBtn: $('#submit-btn'),
   clearBtn: $('#clear-btn'),
-  backBtn: $('#back-btn'),
   result: $('#url-result'),
   resultValue: $('#url-result-value'),
   continueBtn: $('#continue-btn'),
@@ -105,10 +104,6 @@ async function init() {
       /* Clearing locally is enough even if the request fails. */
     }
     el.input.focus();
-  });
-
-  el.backBtn.addEventListener('click', () => {
-    window.location.assign('/dashboard');
   });
 
   el.continueBtn.addEventListener('click', () => {

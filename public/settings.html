@@ -3,8 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="color-scheme" content="light" />
-    <title>Settings · CE-PSU4250</title>
+    <meta name="color-scheme" content="dark" />
+    <title>Other Settings · CE-PSU4250</title>
     <link rel="stylesheet" href="/css/styles.css" />
   </head>
   <body>
@@ -17,7 +17,7 @@
           </a>
           <nav class="topnav" aria-label="Main navigation">
             <a href="/dashboard">Dashboard</a>
-            <a href="/settings" aria-current="page">Settings</a>
+            <a href="/settings" aria-current="page">Other Settings</a>
             <a href="/settings/calendars">Calendars</a>
             <a href="/settings/alarms">Alarms</a>
             <a href="/settings/wifi">Wi-Fi</a>
@@ -33,78 +33,152 @@
         </div>
       </header>
 
-      <main class="container dashboard">
-        <div class="dashboard__header">
-          <span class="card__eyebrow">Clock settings</span>
-          <h1 class="dashboard__title">Settings</h1>
-          <p class="dashboard__subtitle">
-            Choose a setting to open its dedicated page.
-          </p>
-        </div>
+      <main class="container">
+        <div class="center-wrap">
+          <section class="card card--wide card--other-settings" aria-labelledby="other-settings-title">
+            <div class="card__header card__header--action">
+              <div>
+              <h1 id="other-settings-title" class="card__title">Other Settings</h1>
+              <p class="card__subtitle">General and display settings.</p>
+              </div>
+              <a class="btn btn--ghost btn--small" href="/dashboard">Back to Dashboard</a>
+            </div>
 
-        <div class="dashboard-grid">
-          <a class="dash-card" href="/settings/general">
-            <span class="dash-card__icon" aria-hidden="true">⚙</span>
-            <span class="dash-card__body">
-              <span class="dash-card__title">General</span>
-              <span class="dash-card__desc">Timezone, snooze time, audio volume, and location.</span>
-              <span class="dash-card__status">Open general settings</span>
-            </span>
-          </a>
+            <div class="alert alert--info" id="settings-alert" role="status" aria-live="polite">
+              <span class="alert__icon" aria-hidden="true">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" /><line x1="12" y1="16" x2="12" y2="12" /><line x1="12" y1="8" x2="12.01" y2="8" /></svg>
+              </span>
+              <span data-alert-text></span>
+            </div>
 
-          <a class="dash-card" href="/settings/display">
-            <span class="dash-card__icon" aria-hidden="true">☀</span>
-            <span class="dash-card__body">
-              <span class="dash-card__title">Display</span>
-              <span class="dash-card__desc">Brightness, night dimming with sunrise/sunset, and font.</span>
-              <span class="dash-card__status">Open display settings</span>
-            </span>
-          </a>
+            <h2 class="section-title">General</h2>
+            <form id="general-form" novalidate>
+              <div class="field">
+                <label class="field__label" for="setting-timezone">Timezone</label>
+                <select class="input" id="setting-timezone" name="timezone"></select>
+              </div>
+              <div class="field-grid">
+                <div class="field">
+                  <label class="field__label" for="setting-snooze">Snooze time (minutes)</label>
+                  <input class="input" id="setting-snooze" name="snooze_minutes" type="number" min="1" max="60" step="1" />
+                </div>
+                <div class="field">
+                  <label class="field__label" for="setting-volume">Audio volume</label>
+                  <div class="range-row">
+                    <input id="setting-volume" name="audio_volume" type="range" min="0" max="100" step="1" />
+                    <output id="setting-volume-output" for="setting-volume">75%</output>
+                  </div>
+                </div>
+              </div>
 
-          <a class="dash-card" href="/settings/alarms">
-            <span class="dash-card__icon" aria-hidden="true">♪</span>
-            <span class="dash-card__body">
-              <span class="dash-card__title">Alarms</span>
-              <span class="dash-card__desc">Default alarm, alarm sound, and MP3 sound library.</span>
-              <span class="dash-card__status">Open alarm settings</span>
-            </span>
-          </a>
+              <div class="section-head mt-2">
+                <div>
+                  <h2 class="section-title">Locations</h2>
+                  <p class="section-note">Saved places used for timezone and sunrise/sunset syncing.</p>
+                </div>
+                <div class="section-actions">
+                  <button type="button" class="btn btn--ghost btn--small" id="use-location-btn">Use my location</button>
+                  <button type="button" class="btn btn--primary btn--small" id="add-location-toggle">+ Add location</button>
+                </div>
+              </div>
 
-          <a class="dash-card" href="/settings/calendars">
-            <span class="dash-card__icon" aria-hidden="true">▦</span>
-            <span class="dash-card__body">
-              <span class="dash-card__title">Google Calendars</span>
-              <span class="dash-card__desc">View calendars on the clock, add feeds, and edit alarm rules.</span>
-              <span class="dash-card__status">Open calendars</span>
-            </span>
-          </a>
+              <div class="location-list" id="location-list" aria-live="polite"></div>
 
-          <a class="dash-card" href="/settings/wifi">
-            <span class="dash-card__icon" aria-hidden="true">≋</span>
-            <span class="dash-card__body">
-              <span class="dash-card__title">Wi-Fi</span>
-              <span class="dash-card__desc">Manage saved networks and the clock's connection order.</span>
-              <span class="dash-card__status">Open Wi-Fi settings</span>
-            </span>
-          </a>
+              <div class="add-location-panel" id="add-location-panel" hidden>
+                <div class="field suggestion-field mt-1">
+                  <label class="field__label" for="location-search">Search location</label>
+                  <input class="input" id="location-search" name="location_search" type="text" autocomplete="off" spellcheck="false" placeholder="Plymouth, MA, USA" />
+                  <div class="suggestion-list" id="location-suggestions" role="listbox" hidden></div>
+                  <p class="field__hint">Type your town, state, and country on one line, then choose a suggestion. Timezone is set from the location.</p>
+                </div>
+                <div class="btn-row">
+                  <button type="button" class="btn btn--primary btn--small" id="add-location-submit">Add location</button>
+                  <button type="button" class="btn btn--ghost btn--small" id="add-location-cancel">Cancel</button>
+                </div>
+              </div>
 
-          <a class="dash-card" href="/url">
-            <span class="dash-card__icon" aria-hidden="true">⌂</span>
-            <span class="dash-card__body">
-              <span class="dash-card__title">Clock address</span>
-              <span class="dash-card__desc">Change the address the website uses to reach the clock.</span>
-              <span class="dash-card__status" id="settings-address-status">Open clock address</span>
-            </span>
-          </a>
+              <div class="btn-row mt-2">
+                <button type="submit" class="btn btn--primary" id="save-general-btn">
+                  <span class="spinner" aria-hidden="true"></span>
+                  <span class="btn__label">Save general</span>
+                </button>
+              </div>
+            </form>
 
-          <a class="dash-card" href="/board">
-            <span class="dash-card__icon" aria-hidden="true">◉</span>
-            <span class="dash-card__body">
-              <span class="dash-card__title">Board connection</span>
-              <span class="dash-card__desc">Choose the network to connect over and verify the board.</span>
-              <span class="dash-card__status">Open board connection</span>
-            </span>
-          </a>
+            <hr class="divider" />
+
+            <h2 class="section-title">Display</h2>
+            <form id="display-form" novalidate>
+              <div class="field-grid">
+                <div class="field">
+                  <label class="field__label" for="setting-brightness">Day brightness</label>
+                  <div class="range-row">
+                    <input id="setting-brightness" name="brightness" type="range" min="1" max="100" step="1" />
+                    <output id="setting-brightness-output" for="setting-brightness">100%</output>
+                  </div>
+                </div>
+                <div class="field">
+                  <label class="field__label" for="setting-night-brightness">Night brightness</label>
+                  <div class="range-row">
+                    <input id="setting-night-brightness" name="night_brightness" type="range" min="0" max="100" step="1" />
+                    <output id="setting-night-brightness-output" for="setting-night-brightness">10%</output>
+                  </div>
+                </div>
+              </div>
+
+              <label class="check">
+                <input type="checkbox" id="setting-night-dimming" name="night_dimming" />
+                <span>
+                  Dim the display at night
+                  <span class="text-muted">(turning this off matches night brightness to day brightness)</span>
+                </span>
+              </label>
+
+              <div class="mt-2">
+                <label class="check">
+                  <input type="checkbox" id="setting-night-auto" name="night_auto" />
+                  <span>
+                    Sync night start/end with sunrise and sunset
+                    <span class="text-muted">(uses the saved location above)</span>
+                  </span>
+                </label>
+              </div>
+
+              <div class="field-grid mt-2">
+                <div class="field">
+                  <label class="field__label" for="setting-night-start">Night starts (sunset)</label>
+                  <input class="input" id="setting-night-start" name="night_start" type="time" />
+                </div>
+                <div class="field">
+                  <label class="field__label" for="setting-night-end">Night ends (sunrise)</label>
+                  <input class="input" id="setting-night-end" name="night_end" type="time" />
+                </div>
+              </div>
+
+              <div class="field-grid">
+                <div class="field">
+                  <label class="field__label" for="setting-font">Font type</label>
+                  <select class="input" id="setting-font" name="font">
+                    <option value="dejavu_sans">DejaVu Sans</option>
+                    <option value="dejavu_serif">DejaVu Serif</option>
+                    <option value="dejavu_mono">DejaVu Sans Mono</option>
+                    <option value="dejavu_bold">DejaVu Sans Bold</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label class="field__label" for="setting-wake">Backlight wake boost (seconds)</label>
+                  <input class="input" id="setting-wake" name="wake_seconds" type="number" min="0" max="300" step="1" />
+                </div>
+              </div>
+
+              <div class="btn-row mt-2">
+                <button type="submit" class="btn btn--primary" id="save-display-btn">
+                  <span class="spinner" aria-hidden="true"></span>
+                  <span class="btn__label">Save display</span>
+                </button>
+              </div>
+            </form>
+          </section>
         </div>
       </main>
 
@@ -113,6 +187,6 @@
       </footer>
     </div>
 
-    <script type="module" src="/js/settings.js"></script>
+    <script type="module" src="/js/settings-other.js"></script>
   </body>
 </html>

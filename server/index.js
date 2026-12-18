@@ -84,14 +84,20 @@ function clockPage(file) {
   };
 }
 
-app.get('/settings', requireAuthPage, (req, res) => {
-  res.sendFile(path.join(publicDir, 'settings.html'));
+app.get('/settings', requireAuthPage, clockPage('settings.html'));
+app.get('/settings/general', requireAuthPage, (req, res) => {
+  if (!req.session.url) return res.redirect('/url');
+  return res.redirect('/settings');
 });
-app.get('/settings/general', requireAuthPage, clockPage('settings-general.html'));
-app.get('/settings/display', requireAuthPage, clockPage('settings-display.html'));
+app.get('/settings/display', requireAuthPage, (req, res) => {
+  if (!req.session.url) return res.redirect('/url');
+  return res.redirect('/settings');
+});
 app.get('/settings/alarms', requireAuthPage, clockPage('settings-alarms.html'));
+app.get('/settings/alarms/add', requireAuthPage, clockPage('settings-alarms-add.html'));
 app.get('/settings/calendars', requireAuthPage, clockPage('calendars.html'));
 app.get('/settings/calendars/add', requireAuthPage, clockPage('calendar-add.html'));
+app.get('/settings/calendars/default/edit', requireAuthPage, clockPage('default-alarm-edit.html'));
 app.get('/settings/calendars/edit', requireAuthPage, clockPage('calendar-edit.html'));
 app.get('/settings/wifi', requireAuthPage, clockPage('wifi.html'));
 app.get('/settings/wifi/add', requireAuthPage, clockPage('wifi-add.html'));

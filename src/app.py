@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import logging
 import math
+import queue
 import signal
+import threading
 import time as time_module
 from dataclasses import dataclass, replace
 from datetime import datetime, time, timedelta
@@ -1040,7 +1042,7 @@ class ClockApp:
         canvas.fill_rect(24, 88, width - 48, 1, SEPARATOR)
         self._draw_cached_text(
             "summary_events_label",
-            "TODAY'S EVENTS",
+            "UPCOMING EVENTS",
             100,
             2,
             SUMMARY_ACCENT,
@@ -1094,16 +1096,6 @@ class ClockApp:
                     center_x=width // 2,
                     background=SUMMARY_BACKGROUND,
                 )
-
-        self._draw_cached_text(
-            "summary_footer",
-            "ALARM DISMISSED - BACK TO CLOCK",
-            292,
-            2,
-            SUMMARY_MUTED,
-            center_x=width // 2,
-            background=SUMMARY_BACKGROUND,
-        )
 
     # ------------------------------------------------------------------
     # Manual schedule screen
@@ -1353,14 +1345,6 @@ class ClockApp:
             TIME_COLOR,
             center_x=canvas.width // 2,
         )
-        self._draw_cached_text(
-            "message_footer",
-            "RETURNING TO CLOCK",
-            220,
-            2,
-            MUTED_COLOR,
-            center_x=canvas.width // 2,
-        )
 
     # ------------------------------------------------------------------
     # Public rendering and controls
@@ -1606,6 +1590,39 @@ class ClockApp:
         last_key: Optional[tuple[object, ...]] = None
         poll_interval = max(0.005, self.settings.buttons.poll_ms / 1000)
         reload_requested = False
+        button_queue: queue.SimpleQueue[Button] = queue.SimpleQueue()
+        button_stop = threading.Event()
+        button_lock = threading.Lock()
+        button_thread: Optional[threading.Thread] = None
+
+        def button_worker() -> None:
+            while not button_stop.is_set():
+                with button_lock:
+                    poller = self.buttons
+                    events = poller.poll() if poller is not None else []
+                for pressed in events:
+                    button_queue.put(pressed)
+                button_stop.wait(poll_interval)
+
+        def start_button_worker() -> None:
+            nonlocal button_thread
+            if self.buttons is None:
+                return
+            if button_thread is not None and button_thread.is_alive():
+                return
+            button_thread = threading.Thread(
+                target=button_worker,
+                name="clock-buttons",
+                daemon=True,
+            )
+            button_thread.start()
+
+        def stop_button_worker() -> None:
+            nonlocal button_thread
+            button_stop.set()
+            if button_thread is not None and button_thread.is_alive():
+                button_thread.join(timeout=1.0)
+            button_thread = None
 
         def request_reload(_signum: int, _frame: object) -> None:
             nonlocal reload_requested
@@ -1618,17 +1635,25 @@ class ClockApp:
             # signal.signal only works in the main thread.
             pass
 
+        start_button_worker()
         try:
             while max_frames is None or frames < max_frames:
                 now = self.clock.now()
 
                 if reload_requested:
                     reload_requested = False
-                    self.reload_buttons()
+                    stop_button_worker()
+                    with button_lock:
+                        self.reload_buttons()
+                    button_stop.clear()
+                    start_button_worker()
 
-                if self.buttons is not None:
-                    for button in self.buttons.poll():
-                        self.handle_button(button, now)
+                while True:
+                    try:
+                        button = button_queue.get_nowait()
+                    except queue.Empty:
+                        break
+                    self.handle_button(button, self.clock.now())
 
                 key = self._render_key(now)
                 force_frame = max_frames is not None
@@ -1647,6 +1672,7 @@ class ClockApp:
         except KeyboardInterrupt:
             pass
         finally:
+            stop_button_worker()
             if previous_sighup is not None:
                 signal.signal(signal.SIGHUP, previous_sighup)
 

@@ -1,4 +1,4 @@
-import { calendarApi } from './api.js';
+import { calendarApi, settingsApi, soundApi } from './api.js';
 import { requireSession, bindLogout } from './guard.js';
 import {
   $,
@@ -18,12 +18,17 @@ const el = {
   alert: $('#calendar-alert'),
   list: $('#calendar-list'),
   syncStatus: $('#sync-status'),
-  refreshBtn: $('#refresh-btn'),
   syncBtn: $('#sync-btn'),
-  backBtn: $('#back-btn'),
 };
 
 let calendars = [];
+let defaultAlarm = null;
+let sounds = [];
+
+function soundLabel(name) {
+  const sound = sounds.find((item) => item.name === name);
+  return sound ? (sound.label || sound.name) : (SOUND_LABELS[name] || name);
+}
 
 function describeSync(lastSyncedAt, lastError) {
   if (lastError) {
@@ -39,7 +44,7 @@ function calendarMeta(calendar) {
   const minutes = calendar.minutes_before;
   const buffer = minutes === 0 ? 'alarm at start' : `alarm ${minutes} min before`;
   const auto = calendar.auto_alarm ? 'automatic alarms on' : 'automatic alarms off';
-  const sound = SOUND_LABELS[calendar.sound] || calendar.sound;
+  const sound = soundLabel(calendar.sound);
   return `${buffer} · ${auto} · ${sound}`;
 }
 
@@ -75,9 +80,38 @@ async function removeCalendar(calendar, button) {
 
 function renderCalendars() {
   el.list.replaceChildren();
-  if (!calendars.length) {
+  if (!calendars.length && !defaultAlarm) {
     renderEmpty();
     return;
+  }
+  if (defaultAlarm) {
+    const row = document.createElement('div');
+    row.className = 'calendar-row';
+    const main = document.createElement('div');
+    main.className = 'calendar-row__main';
+    const title = document.createElement('div');
+    title.className = 'calendar-row__title';
+    const badge = document.createElement('span');
+    badge.className = 'badge badge--config';
+    badge.textContent = 'Default';
+    const name = document.createElement('span');
+    name.className = 'calendar-row__name';
+    name.textContent = 'DEFAULT ALARM';
+    title.append(badge, name);
+    const meta = document.createElement('div');
+    meta.className = 'calendar-row__meta';
+    meta.textContent = `${defaultAlarm.time} · ${defaultAlarm.enabled ? 'enabled' : 'disabled'} · ${soundLabel(defaultAlarm.sound)}`;
+    main.append(title, meta);
+    row.append(main);
+    const actions = document.createElement('div');
+    actions.className = 'calendar-row__actions';
+    const edit = document.createElement('a');
+    edit.className = 'btn btn--ghost btn--small';
+    edit.href = '/settings/calendars/default/edit';
+    edit.textContent = 'Edit';
+    actions.append(edit);
+    row.append(actions);
+    el.list.append(row);
   }
   for (const calendar of calendars) {
     const row = document.createElement('div');
@@ -123,6 +157,23 @@ async function loadCalendars({ quiet = false } = {}) {
     calendars = Array.isArray(data.calendars) ? data.calendars : [];
     if (data.boardUrl) el.boardUrl.textContent = data.boardUrl;
     el.syncStatus.textContent = describeSync(data.lastSyncedAt, data.lastError);
+    try {
+      const settings = await settingsApi.get();
+      defaultAlarm = settings.default_alarm || null;
+      if (settings.city || settings.country) {
+        el.boardUrl.textContent = data.boardUrl || el.boardUrl.textContent;
+      }
+    } catch {
+      defaultAlarm = null;
+    }
+    if (!sounds.length) {
+      try {
+        const soundData = await soundApi.list();
+        sounds = Array.isArray(soundData.sounds) ? soundData.sounds : [];
+      } catch {
+        sounds = [];
+      }
+    }
     renderCalendars();
   } catch (error) {
     el.syncStatus.textContent = 'Could not load the calendar list.';
@@ -147,9 +198,7 @@ async function syncNow() {
 }
 
 function init() {
-  el.refreshBtn.addEventListener('click', () => loadCalendars());
   el.syncBtn.addEventListener('click', syncNow);
-  el.backBtn.addEventListener('click', () => window.location.assign('/settings'));
   loadCalendars();
 }
 

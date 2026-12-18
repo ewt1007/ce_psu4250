@@ -601,3 +601,9 @@ Began work on 3D print. Designed body and currently in the process of printing.
 - Added the clock API endpoints `GET /api/wifi` and `POST /api/wifi/order`, the
   website proxy routes, the Wi-Fi priority page, and tests.
 
+
+## Final Project
+
+![Final clock](media/images/final_clock.jpg)
+
+![Final schedule mode](media/images/final_schedule_mode.jpg)

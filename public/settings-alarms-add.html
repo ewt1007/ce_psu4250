@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Add alarm sound · CE-PSU4250</title>
+    <link rel="stylesheet" href="/css/styles.css" />
+  </head>
+  <body>
+    <div class="page">
+      <header class="topbar">
+        <div class="container topbar__inner">
+          <a class="brand" href="/dashboard">
+            <span class="brand__mark" aria-hidden="true">C</span>
+            <span class="brand__text">CE-PSU4250 <span>· Clock</span></span>
+          </a>
+          <nav class="topnav" aria-label="Main navigation">
+            <a href="/dashboard">Dashboard</a>
+            <a href="/settings">Other Settings</a>
+            <a href="/settings/calendars">Calendars</a>
+            <a href="/settings/alarms" aria-current="page">Alarms</a>
+            <a href="/settings/wifi">Wi-Fi</a>
+            <a href="/board">Board</a>
+          </nav>
+          <div class="topbar__actions">
+            <span class="user-chip">
+              <span class="user-chip__avatar" data-user-avatar aria-hidden="true">?</span>
+              <span class="user-chip__name" data-user-name>User</span>
+            </span>
+            <button type="button" class="btn btn--ghost" data-action="logout">Log out</button>
+          </div>
+        </div>
+      </header>
+
+      <main class="container">
+        <div class="center-wrap">
+          <section class="card card--wide" aria-labelledby="alarm-add-title">
+            <div class="card__header">
+              <h1 id="alarm-add-title" class="card__title">Add an alarm sound</h1>
+              <p class="card__subtitle">Import an MP3 file to store on the clock.</p>
+            </div>
+
+            <div class="alert alert--info" id="settings-alert" role="status" aria-live="polite">
+              <span class="alert__icon" aria-hidden="true">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" /><line x1="12" y1="16" x2="12" y2="12" /><line x1="12" y1="8" x2="12.01" y2="8" /></svg>
+              </span>
+              <span data-alert-text></span>
+            </div>
+
+            <form id="audio-form" novalidate>
+              <div class="field">
+                <label class="field__label" for="sound-name">Sound name</label>
+                <input class="input" id="sound-name" name="name" type="text" autocomplete="off" spellcheck="false" placeholder="Thunder clap" maxlength="64" aria-describedby="sound-name-error" />
+                <p class="field__error" id="sound-name-error" role="alert"><span data-error-text></span></p>
+              </div>
+              <div class="field">
+                <label class="field__label" for="sound-file">MP3 file</label>
+                <input class="input input--file" id="sound-file" name="file" type="file" accept=".mp3,audio/mpeg" aria-describedby="sound-file-error" />
+                <p class="field__error" id="sound-file-error" role="alert"><span data-error-text></span></p>
+                <p class="field__hint">MP3 files up to 10 MB.</p>
+              </div>
+              <div class="btn-row mt-2">
+                <button type="submit" class="btn btn--primary" id="import-sound-btn">
+                  <span class="spinner" aria-hidden="true"></span>
+                  <span class="btn__label">Import MP3</span>
+                </button>
+                <button type="button" class="btn btn--ghost" id="back-btn">Back to alarms</button>
+              </div>
+            </form>
+          </section>
+        </div>
+      </main>
+
+      <footer class="footer">
+        <div class="container">CE-PSU4250 · Google Calendar Synchronized Alarm Clock</div>
+      </footer>
+    </div>
+
+    <script type="module" src="/js/settings-alarms-add.js"></script>
+  </body>
+</html>

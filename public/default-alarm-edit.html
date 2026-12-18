@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Edit default alarm · CE-PSU4250</title>
+    <link rel="stylesheet" href="/css/styles.css" />
+  </head>
+  <body>
+    <div class="page">
+      <header class="topbar">
+        <div class="container topbar__inner">
+          <a class="brand" href="/dashboard">
+            <span class="brand__mark" aria-hidden="true">C</span>
+            <span class="brand__text">CE-PSU4250 <span>· Clock</span></span>
+          </a>
+          <nav class="topnav" aria-label="Main navigation">
+            <a href="/dashboard">Dashboard</a>
+            <a href="/settings">Other Settings</a>
+            <a href="/settings/calendars" aria-current="page">Calendars</a>
+            <a href="/settings/alarms">Alarms</a>
+            <a href="/settings/wifi">Wi-Fi</a>
+            <a href="/board">Board</a>
+          </nav>
+          <div class="topbar__actions">
+            <span class="user-chip">
+              <span class="user-chip__avatar" data-user-avatar aria-hidden="true">?</span>
+              <span class="user-chip__name" data-user-name>User</span>
+            </span>
+            <button type="button" class="btn btn--ghost" data-action="logout">Log out</button>
+          </div>
+        </div>
+      </header>
+
+      <main class="container">
+        <div class="center-wrap">
+          <section class="card card--wide" aria-labelledby="default-alarm-edit-title">
+            <div class="card__header">
+              <h1 id="default-alarm-edit-title" class="card__title">Edit default alarm</h1>
+              <p class="card__subtitle">Change the daily default alarm time, state, and sound.</p>
+            </div>
+
+            <div class="alert alert--info" id="settings-alert" role="status" aria-live="polite">
+              <span class="alert__icon" aria-hidden="true">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" /><line x1="12" y1="16" x2="12" y2="12" /><line x1="12" y1="8" x2="12.01" y2="8" /></svg>
+              </span>
+              <span data-alert-text></span>
+            </div>
+
+            <form id="default-alarm-form" novalidate>
+              <div class="field-grid">
+                <div class="field">
+                  <label class="field__label" for="setting-default-time">Time</label>
+                  <input class="input" id="setting-default-time" name="time" type="time" />
+                </div>
+                <div class="field">
+                  <label class="field__label" for="setting-default-sound">Alarm sound</label>
+                  <select class="input" id="setting-default-sound" name="sound"></select>
+                </div>
+              </div>
+              <label class="check">
+                <input type="checkbox" id="setting-default-enabled" name="enabled" />
+                <span>Enable the default alarm</span>
+              </label>
+              <div class="btn-row mt-2">
+                <button type="submit" class="btn btn--primary" id="save-default-alarm-btn">
+                  <span class="spinner" aria-hidden="true"></span>
+                  <span class="btn__label">Save default alarm</span>
+                </button>
+                <button type="button" class="btn btn--ghost" id="back-btn">Back to calendars</button>
+              </div>
+            </form>
+          </section>
+        </div>
+      </main>
+
+      <footer class="footer">
+        <div class="container">CE-PSU4250 · Google Calendar Synchronized Alarm Clock</div>
+      </footer>
+    </div>
+
+    <script type="module" src="/js/default-alarm-edit.js"></script>
+  </body>
+</html>

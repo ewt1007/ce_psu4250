@@ -13,9 +13,7 @@ const el = {
   alert: $('#wifi-alert'),
   list: $('#wifi-list'),
   status: $('#wifi-status'),
-  refreshBtn: $('#wifi-refresh-btn'),
   applyBtn: $('#wifi-apply-btn'),
-  backBtn: $('#wifi-back-btn'),
 };
 
 let networks = [];
@@ -114,21 +112,15 @@ function move(index, delta) {
   hideAlert(el.alert);
   render();
   if (dirty) {
-    showAlert(el.alert, 'Order changed. Press Apply order to save it on the clock.', 'info');
+    showAlert(el.alert, 'Order changed. Press Apply Changes to save it on the clock.', 'info');
   }
 }
 
 function updateStatus() {
-  if (!networks.length) {
-    el.status.textContent = 'No saved networks on the clock.';
-    return;
-  }
-  const count = networks.length;
-  el.status.textContent = `${count} saved network${count === 1 ? '' : 's'}. The clock tries them from top to bottom.`;
+  el.status.textContent = 'Highest priority networks place on top';
 }
 
 async function load() {
-  el.status.textContent = 'Loading saved networks…';
   el.list.replaceChildren();
   try {
     const data = await wifiApi.list();
@@ -140,7 +132,6 @@ async function load() {
   } catch (error) {
     networks = [];
     originalOrder = [];
-    el.status.textContent = 'Could not load saved Wi-Fi networks.';
     render();
     showAlert(el.alert, error.message || 'Could not load Wi-Fi networks from the clock.', 'error');
   }
@@ -168,21 +159,8 @@ async function applyOrder() {
   }
 }
 
-function refresh() {
-  if (dirty && !window.confirm('Discard your unsaved order and reload?')) return;
-  hideAlert(el.alert);
-  load();
-}
-
-function goBack() {
-  if (dirty && !window.confirm('Leave without saving the new order?')) return;
-  window.location.assign('/settings');
-}
-
 async function init() {
-  el.refreshBtn.addEventListener('click', refresh);
   el.applyBtn.addEventListener('click', applyOrder);
-  el.backBtn.addEventListener('click', goBack);
   await load();
 }
 

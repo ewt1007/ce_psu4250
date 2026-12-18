@@ -756,61 +756,54 @@ You can sign in with either the username or the email.
 
 - Opens automatically after a successful board connection.
 - Shows board and clock-address status and links directly to Board connection,
-  Clock address, Google Calendars, Alarms, and Wi-Fi.
-- A shared top navigation bar is available on every feature page so the app is
-  not a linear wizard.
+  Clock address, Google Calendars, Other Settings, and Wi-Fi.
+- Every dashboard-accessible page has a **Back to Dashboard** button in its
+  header and shares the top navigation bar.
 
-### Settings (`/settings`)
+### Other Settings (`/settings`)
 
-The Settings hub at `/settings` links to dedicated pages for every clock
-setting:
+A combined page containing:
 
-- **General** (`/settings/general`): timezone, snooze time, audio volume, and
-  location (latitude/longitude). Location can also be filled from the browser.
-- **Display** (`/settings/display`): day brightness, night brightness with a
-  dimming toggle (turning it off matches night brightness to day brightness),
-  night start/end with optional **sunrise/sunset syncing based on location**,
-  wake-boost seconds, and font type using real installed fonts (`DejaVu Sans`, `DejaVu Serif`, `DejaVu Sans Mono`, `DejaVu Sans Bold`).
-  Sunrise and sunset are calculated locally from the saved coordinates and
-  timezone.
-- **Alarms** (`/settings/alarms`): default alarm time/enabled/sound, MP3 sound
-  import, list, test playback, and remove. Sounds shorter than 5 seconds loop
-  to reach at least 5 seconds, and longer sounds play once in full.
-- **Calendars** (`/settings/calendars`): lists only the calendars on the clock.
-  The **+** button beside Refresh/Sync opens the add-calendar page
-  (`/settings/calendars/add`); **Edit** beside each calendar opens
+- **General**: timezone, snooze time, audio volume, and saved locations
+  (one-line town/state/country search with autocomplete, saved-location list
+  with Use/Remove, browser geolocation, and timezone calculated from location).
+- **Display**: day brightness, night brightness with a dimming toggle (turning
+  it off matches night brightness to day brightness), night start/end with
+  optional sunrise/sunset syncing from location, wake-boost seconds, and font
+  type using installed TTF fonts (`DejaVu Sans`, `DejaVu Serif`,
+  `DejaVu Sans Mono`, `DejaVu Sans Bold`).
+- Settings validate, save to `config/settings.json`, and apply live.
+- Old `/settings/general` and `/settings/display` URLs redirect to `/settings`.
+
+### Alarms (`/settings/alarms`)
+
+- Lists the alarm sounds stored on the clock (built-in and imported MP3s) with
+  **Test** and (for imported sounds) **Remove** buttons.
+- Shows a loading indicator while fetching the list.
+- **+ Add sound** opens `/settings/alarms/add`, a separate MP3 import page.
+- Sounds shorter than 5 seconds loop to reach at least 5 seconds; longer sounds
+  play once in full.
+
+### Calendars (`/settings/calendars`)
+
+- Lists **DEFAULT ALARM** as the first, non-removable row with an **Edit**
+  button opening `/settings/calendars/default/edit` (time, enabled state,
+  sound).
+- Lists the calendars on the clock; **+** beside Sync now opens
+  `/settings/calendars/add`, and **Edit** opens
   `/settings/calendars/edit?name=...` for name, minutes-before, automatic
   alarm, and sound (the secret URL is hidden and cannot be changed).
-- **Wi-Fi** (`/settings/wifi`): lists/reorders saved networks; the **+** button
-  opens `/settings/wifi/add` for adding a network.
-- Settings changes validate, save to `config/settings.json`, and apply live.
+- **Sync now** refreshes the clock's calendars; Remove deletes a calendar from
+  `config/calendars.local.json` and removes its URL entry from
+  `/etc/oz64-clock.env`.
+
+### Wi-Fi (`/settings/wifi`)
+
+- Lists every saved Wi-Fi network on the clock with up/down ordering arrows.
+- **Apply Changes** saves the new order; **+** opens `/settings/wifi/add` for a
+  separate add-network form (SSID and password forwarded only to the board).
+- Current/disabled networks are marked; numeric priority remains backend-only.
 - Old `/alarms`, `/audio`, `/calendars`, and `/wifi` URLs redirect into Settings.
-
-### Page 4 — Google Calendars (`/calendars`)
-
-- Lists the calendars currently configured on the clock, marking each as
-  **Added here** or **Clock config**.
-- Adds a calendar with a name, secret iCal URL, minutes-before buffer, automatic
-  alarm switch, and any built-in or imported alarm sound.
-- **Remove** deletes a calendar from `config/calendars.local.json` and removes
-  its URL entry from `/etc/oz64-clock.env`.
-- **Sync now** asks the clock to refresh immediately; **Refresh** reloads the
-  list and shows the last sync time or error.
-- The secret iCal URL is written only to the clock's owner-only
-  `/etc/oz64-clock.env` and is never displayed again.
-
-### Wi-Fi (`/wifi`)
-
-- Lists every Wi-Fi network saved on the clock in connection order.
-- Adds a new network by SSID and password (leave the password blank for an
-  open network). The password is forwarded only to the board and is not stored
-  by the website.
-- Marks the currently connected network and any disabled networks.
-- Up/down arrow buttons move a network in the list; **Apply order** writes the
-  new order to the clock. The numeric priority is backend-only.
-- The page warns that applying a new order can make the clock roam to a
-  higher network in the list, which may briefly interrupt the website connection.
-- **Refresh** reloads the saved list; **Back to dashboard** returns to the dashboard.
 
 ## Architecture
 
@@ -831,19 +824,26 @@ server/                     # backend (Express)
     calendars.js            # /api/calendars (proxy to the clock's LAN API)
     sounds.js               # /api/sounds    (MP3 upload/list/delete/test proxy)
     settings.js             # /api/settings  (read/update clock settings)
-    wifi.js                 # /api/wifi      (list/reorder saved networks)
+    geocode.js              # /api/geocode   (city search + reverse geocoding)
+    wifi.js                 # /api/wifi      (list/add/reorder saved networks)
   store/
+    localState.js           # remembered board URLs + cached Wi-Fi names
     password.js             # scrypt hashing (node:crypto)
     users.js                # in-memory user store (seeded demo account)
 
 public/                     # frontend (no build step)
-  login.html board.html dashboard.html settings.html url.html calendars.html audio.html wifi.html
-  css/styles.css            # shared dark theme
+  login.html board.html dashboard.html settings.html url.html
+  calendars.html calendar-add.html calendar-edit.html default-alarm-edit.html
+  settings-alarms.html settings-alarms-add.html wifi.html wifi-add.html
+  css/styles.css            # shared theme
   js/
     api.js                  # JSON API client
     guard.js                # client-side route guard + logout
     ui.js                   # DOM/UI helpers
-    login.js board.js dashboard.js settings.js url.js calendars.js audio.js wifi.js
+    login.js board.js dashboard.js settings.js settings-other.js url.js
+    calendars.js calendar-add.js calendar-edit.js calendar-form.js
+    default-alarm-edit.js settings-alarms.js settings-alarms-add.js
+    wifi.js wifi-add.js
 ```
 
 - **Frontend/backend separation:** all state lives behind `/api/*`; the frontend

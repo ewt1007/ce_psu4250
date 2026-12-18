@@ -17,7 +17,7 @@
           </a>
           <nav class="topnav" aria-label="Main navigation">
             <a href="/dashboard">Dashboard</a>
-            <a href="/settings">Settings</a>
+            <a href="/settings">Other Settings</a>
             <a href="/settings/calendars">Calendars</a>
             <a href="/settings/alarms">Alarms</a>
             <a href="/settings/wifi">Wi-Fi</a>
@@ -37,12 +37,15 @@
 
         <div class="center-wrap">
           <section class="card card--wide" aria-labelledby="board-title">
-            <div class="card__header">
+            <div class="card__header card__header--action">
+              <div>
               <span class="card__eyebrow">Board connection</span>
               <h1 id="board-title" class="card__title">Connect to the development board</h1>
               <p class="card__subtitle">
                 Choose the network to connect over and verify the connection to open your dashboard.
               </p>
+              </div>
+              <a class="btn btn--ghost btn--small" href="/dashboard">Back to Dashboard</a>
             </div>
 
             <div class="alert alert--info" id="board-alert" role="status" aria-live="polite">

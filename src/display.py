@@ -194,17 +194,38 @@ class Canvas:
         mask = _render_mask(text, scale, style)
         if mask is not None:
             width, height, pixels = mask
+            packed = struct.pack("<H", color)
+            changed = False
             for row_index in range(height):
-                row_start = row_index * width
-                for column_index in range(width):
-                    if pixels[row_start + column_index] >= 96:
-                        self.fill_rect(
-                            x + column_index,
-                            y + row_index,
-                            1,
-                            1,
-                            color,
+                yy = y + row_index
+                if yy < 0 or yy >= self.height:
+                    continue
+                source = row_index * width
+                column = max(0, -x)
+                limit = min(width, self.width - x)
+                while column < limit:
+                    while (
+                        column < limit
+                        and pixels[source + column] < 96
+                    ):
+                        column += 1
+                    run_start = column
+                    while (
+                        column < limit
+                        and pixels[source + column] >= 96
+                    ):
+                        column += 1
+                    if column > run_start:
+                        start = (
+                            yy * self.stride + (x + run_start) * 2
                         )
+                        end = yy * self.stride + (x + column) * 2
+                        replacement = packed * (column - run_start)
+                        if self.pixels[start:end] != replacement:
+                            self.pixels[start:end] = replacement
+                            changed = True
+            if changed:
+                self._mark_dirty(x, y, width, height)
             return
         extra = font_extra_pixels(style)
         advance = glyph_advance(style, scale)
